@@ -5445,12 +5445,20 @@ router.post('/roles/users', authenticate, requirePermission('users.manage_roles'
       createdEmail = inserted[0].email;
     }
 
+    // Validar assigned_by: solo pasar el UUID si realmente existe en auth.users
+    const adminId = (req as any).userId;
+    let assignedBy: string | null = null;
+    if (adminId && /^[0-9a-f-]{36}$/i.test(adminId)) {
+      const validAdmin = await query('SELECT id FROM auth.users WHERE id = $1', [adminId]);
+      if (validAdmin.length > 0) assignedBy = adminId;
+    }
+
     // Asignar rol en user_roles
     await query(
       `INSERT INTO user_roles (user_id, role_id, assigned_by)
        VALUES ($1, $2, $3)
        ON CONFLICT (user_id, role_id) DO NOTHING`,
-      [createdUserId, roleId, (req as any).userId || null]
+      [createdUserId, roleId, assignedBy]
     );
 
     // Sincronizar en public.usuarios con hash BCrypt si se especificó contraseña (o bloqueada hasta asignación)

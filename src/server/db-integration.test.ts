@@ -279,7 +279,7 @@ describe('Pruebas de integración real Frontend ↔ Backend ↔ PostgreSQL (Cone
       assert.equal(me.rol, 'evaluador');
 
       // Acceso permitido por RBAC (evaluador puede leer evaluaciones iniciales -> 200)
-      const evals = await api.getInitialEvaluations();
+      const evals = await api.getHealthEvaluations();
       assert.ok(Array.isArray(evals));
 
       // Acceso denegado por RBAC (evaluador NO puede gestionar roles -> 403)
