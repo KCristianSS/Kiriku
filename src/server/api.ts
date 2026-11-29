@@ -5436,7 +5436,7 @@ router.post('/roles/users', authenticate, requirePermission('users.manage_roles'
           id, aud, role, email, raw_user_meta_data, raw_app_meta_data, created_at, updated_at
         ) VALUES (
           gen_random_uuid(), 'authenticated', 'authenticated', $1,
-          json_build_object('full_name', $2), json_build_object('provider', 'email', 'providers', array['email']),
+          json_build_object('full_name', $2::text), json_build_object('provider', 'email', 'providers', array['email']),
           NOW(), NOW()
         ) RETURNING id, email`,
         [email, name]
@@ -5469,7 +5469,7 @@ router.post('/roles/users', authenticate, requirePermission('users.manage_roles'
        ON CONFLICT (email) DO UPDATE
        SET nombre = EXCLUDED.nombre,
            rol = EXCLUDED.rol,
-           password = CASE WHEN $6 THEN EXCLUDED.password ELSE public.usuarios.password END,
+           password = CASE WHEN $6::boolean THEN EXCLUDED.password ELSE public.usuarios.password END,
            updated_at = NOW()`,
       [createdUserId, name, createdEmail, storedPassword, roles[0].code, rawPassword.length > 0]
     );
