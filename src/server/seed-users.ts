@@ -1,23 +1,45 @@
-import { query, dbPool } from './supabase';
+import 'dotenv/config';
+import { query, dbPool, isDatabaseConfigured } from './supabase';
+import { hashPassword, validatePasswordStrength } from './password';
 
 async function seed() {
+  if (!isDatabaseConfigured) {
+    console.error('❌ DATABASE_URL no está configurada en el entorno (.env).');
+    process.exit(1);
+  }
+
+  const rawPassword = process.env.SEED_ADMIN_PASSWORD?.trim() || '';
+  if (!rawPassword) {
+    console.error(
+      '❌ Debes definir SEED_ADMIN_PASSWORD en tu .env o entorno antes de ejecutar seed-users.ts (sin contraseñas literales en código).'
+    );
+    process.exit(1);
+  }
+
+  const strengthError = validatePasswordStrength(rawPassword);
+  if (strengthError) {
+    console.error(`❌ SEED_ADMIN_PASSWORD inválida: ${strengthError}`);
+    process.exit(1);
+  }
+
+  const passwordHash = await hashPassword(rawPassword);
+
   await query('ALTER TABLE public.usuarios DROP CONSTRAINT IF EXISTS usuarios_rol_check');
   await query(
-    `ALTER TABLE public.usuarios 
-     ADD CONSTRAINT usuarios_rol_check 
-     CHECK (rol::text = ANY (ARRAY['admin', 'administrador', 'coordinador', 'evaluador', 'gestor_proyectos', 'voluntario']::text[]))`
+    `ALTER TABLE public.usuarios
+     ADD CONSTRAINT usuarios_rol_check
+     CHECK (rol::text = ANY (ARRAY['admin', 'administrador', 'coordinador', 'evaluador', 'gestor_proyectos', 'socio_territorial', 'voluntario']::text[]))`
   );
 
   const users = [
     { email: 'admin@kiriku.org', name: 'Administrador Principal', roleCode: 'administrador' },
-    { email: 'guillermosancalli86@gmail.com', name: 'Guillermo Sancalli', roleCode: 'administrador' },
     { email: 'evaluador@kiriku.org', name: 'Lic. Mariana Ramos (Evaluadora)', roleCode: 'evaluador' },
     { email: 'gestor@kiriku.org', name: 'Ing. Carlos Mendoza (Gestor)', roleCode: 'gestor_proyectos' },
   ];
 
   for (const u of users) {
     const existing = await query<{ id: string }>(
-      'SELECT id FROM auth.users WHERE email = $1 LIMIT 1',
+      'SELECT id FROM auth.users WHERE LOWER(email) = LOWER($1) LIMIT 1',
       [u.email]
     );
 
@@ -44,33 +66,29 @@ async function seed() {
       );
     }
 
-    try {
-      await query(
-        `INSERT INTO usuarios (id, nombre, email, password, rol, activo, created_at, updated_at)
-         VALUES ($1, $2, $3, 'Admin123!', $4, TRUE, NOW(), NOW())
-         ON CONFLICT (id) DO UPDATE SET rol = EXCLUDED.rol, nombre = EXCLUDED.nombre`,
-        [userId, u.name, u.email, u.roleCode]
-      );
-    } catch (e: any) {
-      console.warn('public.usuarios insert info:', e.message);
-    }
+    await query(
+      `INSERT INTO public.usuarios (id, nombre, email, password, rol, activo, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, TRUE, NOW(), NOW())
+       ON CONFLICT (email) DO UPDATE
+       SET nombre = EXCLUDED.nombre,
+           password = EXCLUDED.password,
+           rol = EXCLUDED.rol,
+           activo = TRUE,
+           updated_at = NOW()`,
+      [userId, u.name, u.email, passwordHash, u.roleCode]
+    );
   }
 
-  const allAuth = await query('SELECT id, email, created_at FROM auth.users');
-  console.log('auth.users successfully seeded:', allAuth);
-
-  const allUr = await query(
-    `SELECT u.email, r.name as rol_asignado
-     FROM user_roles ur
-     JOIN auth.users u ON u.id = ur.user_id
-     JOIN roles r ON r.id = ur.role_id`
+  const allPub = await query<{ id: string; nombre: string; email: string; rol: string; activo: boolean }>(
+    'SELECT id, nombre, email, rol, activo FROM public.usuarios ORDER BY email ASC'
   );
-  console.log('user_roles joined:', allUr);
-
-  const allPub = await query('SELECT id, nombre, email, rol, activo FROM public.usuarios');
-  console.log('public.usuarios rows count:', allPub.length, allPub);
+  console.log(`✅ Usuarios sembrados/actualizados con hash BCrypt (${allPub.length} registros):`, allPub);
 
   await dbPool.end();
 }
 
-seed().catch(console.error);
+seed().catch(async (err) => {
+  console.error('❌ Error en seed-users:', err);
+  await dbPool.end().catch(() => {});
+  process.exit(1);
+});

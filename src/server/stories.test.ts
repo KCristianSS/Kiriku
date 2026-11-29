@@ -9,6 +9,7 @@ import apiRouter, {
   normalizeEtapaEstado,
 } from './api';
 import { hasPermission } from './permissions';
+import { signAuthToken } from './authorization';
 import {
   calculateDonationBalance,
   canTransitionDeliveryState,
@@ -1557,7 +1558,7 @@ describe('VERIFICACIÓN DE LAS 4 HISTORIAS DE USUARIO - KIRIKÚ', () => {
         const uid = userIns[0].id;
         createdUserIds.push(uid);
         await query('INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)', [uid, roles[0].id]);
-        return uid;
+        return signAuthToken({ sub: uid, email, rol: roleCode });
       };
 
       try {

@@ -6,11 +6,26 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import apiRouter from './src/server/api';
 import { setupSwagger } from './src/server/swagger';
+import { validateSecurityConfiguration } from './src/server/authorization';
+import { migrateLegacyPlaintextPasswords } from './src/server/password';
+import { isDatabaseConfigured, query } from './src/server/supabase';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
+  validateSecurityConfiguration();
+  if (isDatabaseConfigured) {
+    try {
+      const migratedCount = await migrateLegacyPlaintextPasswords(query);
+      if (migratedCount > 0) {
+        console.log(`🔐 [Seguridad] ${migratedCount} contraseña(s) heredada(s) migrada(s) a hash BCrypt.`);
+      }
+    } catch (migErr) {
+      console.warn('⚠️  [Seguridad] No se pudo verificar migración automática de contraseñas al iniciar:', (migErr as Error).message);
+    }
+  }
+
   const app = express();
   const PORT = process.env.PORT || 3000;
   const isProduction = process.env.NODE_ENV === 'production';

@@ -13,8 +13,61 @@ export interface AuthenticatedRequest extends Request {
 
 const RUNTIME_JWT_FALLBACK = crypto.randomBytes(32).toString('hex');
 
+export function isProductionEnv(): boolean {
+  return process.env.NODE_ENV === 'production';
+}
+
+export function areDevTokensEnabled(): boolean {
+  if (isProductionEnv()) {
+    return false;
+  }
+  return process.env.ALLOW_DEV_TOKENS !== 'false';
+}
+
+export function getJwtConfigStatus(): {
+  configured: boolean;
+  persistent: boolean;
+  strongLength: boolean;
+} {
+  const configuredSecret = process.env.JWT_SECRET?.trim() || '';
+  return {
+    configured: configuredSecret.length > 0,
+    persistent: configuredSecret.length > 0,
+    strongLength: configuredSecret.length >= 32,
+  };
+}
+
+export function validateSecurityConfiguration(): void {
+  const status = getJwtConfigStatus();
+  if (!status.configured) {
+    if (process.env.REQUIRE_PERSISTENT_JWT === 'true') {
+      throw new Error(
+        'JWT_SECRET debe configurarse como secreto persistente del entorno cuando REQUIRE_PERSISTENT_JWT=true.'
+      );
+    }
+    if (isProductionEnv()) {
+      console.warn(
+        '⚠️  [Seguridad] JWT_SECRET no está configurado en producción; usando secreto temporal en memoria (los JWT emitidos caducarán tras reiniciar). Configura JWT_SECRET (>= 32 caracteres).'
+      );
+    }
+  } else if (!status.strongLength) {
+    console.warn(
+      '⚠️  [Seguridad] JWT_SECRET es corto (< 32 caracteres). Se recomienda generar uno con al menos 32 bytes aleatorios.'
+    );
+  }
+}
+
 function getJwtSecret(): string {
-  return process.env.JWT_SECRET?.trim() || RUNTIME_JWT_FALLBACK;
+  const configuredSecret = process.env.JWT_SECRET?.trim();
+  if (configuredSecret) {
+    return configuredSecret;
+  }
+  if (process.env.REQUIRE_PERSISTENT_JWT === 'true') {
+    throw new Error(
+      'JWT_SECRET debe configurarse como secreto persistente del entorno cuando REQUIRE_PERSISTENT_JWT=true.'
+    );
+  }
+  return RUNTIME_JWT_FALLBACK;
 }
 
 function base64UrlEncode(input: Buffer | string): string {
@@ -91,8 +144,17 @@ export async function authenticate(req: AuthenticatedRequest, res: Response, nex
     return res.status(401).json({ error: 'Inicia sesión para continuar' });
   }
 
-  // Soporte para token de administración / pruebas
+  // Tokens de desarrollo/pruebas explícitamente deshabilitados en producción
   if (token === 'dev-admin-token' || token === 'admin-test-token') {
+    if (!areDevTokensEnabled()) {
+      recordSystemLog({
+        action: 'AUTH_DEV_TOKEN_BLOCKED',
+        module: 'auth',
+        status: 'denied',
+        details: 'Intento de uso de token de desarrollo/pruebas con el modo seguro activo',
+      }).catch(() => {});
+      return res.status(401).json({ error: 'Token de desarrollo deshabilitado en producción' });
+    }
     req.userId = '00000000-0000-0000-0000-000000000001';
     req.userEmail = 'admin@kiriku.org';
     req.userRole = 'administrador';
@@ -120,37 +182,29 @@ export async function authenticate(req: AuthenticatedRequest, res: Response, nex
         ? await supabase.auth.getUser(token)
         : { data: { user: null }, error: new Error('Supabase Auth no configurado') };
       if (error || !data.user) {
-        const localUsers = await query<{ id: string; email: string; rol: string }>(
-          'SELECT id, email, rol FROM public.usuarios WHERE id::text = $1 OR LOWER(email) = LOWER($1) LIMIT 1',
-          [token]
-        );
-        if (localUsers.length > 0) {
-          req.userId = localUsers[0].id;
-          req.userEmail = localUsers[0].email;
-          req.userRole = localUsers[0].rol;
-        } else {
-          const authUsers = await query<{ id: string; email: string }>(
-            'SELECT id, email FROM auth.users WHERE id::text = $1 OR LOWER(email) = LOWER($1) LIMIT 1',
-            [token]
-          );
-          if (authUsers.length > 0) {
-            req.userId = authUsers[0].id;
-            req.userEmail = authUsers[0].email;
-          } else {
-            return res.status(401).json({ error: 'Sesión inválida o vencida' });
-          }
-        }
-      } else {
-        req.userId = data.user.id;
-        req.userEmail = data.user.email || '';
+        return res.status(401).json({ error: 'Sesión inválida o vencida' });
       }
+      req.userId = data.user.id;
+      req.userEmail = data.user.email || '';
     }
 
-    const userRows = await query<{ email: string; rol: string }>(
-      'SELECT email, rol FROM public.usuarios WHERE id::text = $1 LIMIT 1',
+    const userRows = await query<{ email: string; rol: string; activo: boolean }>(
+      'SELECT email, rol, activo FROM public.usuarios WHERE id::text = $1 LIMIT 1',
       [req.userId]
     );
     if (userRows.length > 0) {
+      if (userRows[0].activo === false) {
+        recordSystemLog({
+          user_id: req.userId,
+          user_email: userRows[0].email,
+          user_role: userRows[0].rol,
+          action: 'AUTH_INACTIVE_ACCOUNT',
+          module: 'auth',
+          status: 'denied',
+          details: 'Acceso rechazado para cuenta desactivada',
+        }).catch(() => {});
+        return res.status(403).json({ error: 'Tu cuenta está desactivada' });
+      }
       req.userEmail = req.userEmail || userRows[0].email;
       req.userRole = userRows[0].rol || req.userRole;
     }

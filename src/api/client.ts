@@ -76,8 +76,27 @@ export const api = {
   },
 
   // Autenticación Administrativa
+  async getSetupStatus(): Promise<{ requiresSetup: boolean }> {
+    const res = await apiClient.get<{ requiresSetup: boolean }>('/auth/setup-status');
+    return res.data;
+  },
+
+  async setupInitialAdmin(payload: {
+    nombre: string;
+    email: string;
+    password: string;
+  }): Promise<{ token: string; user: any; message: string }> {
+    const res = await apiClient.post('/auth/setup-admin', payload);
+    return res.data;
+  },
+
   async login(payload: { email: string; password: string }): Promise<{ token: string; user: any; message: string }> {
     const res = await apiClient.post('/auth/login', payload);
+    return res.data;
+  },
+
+  async changePassword(payload: { currentPassword: string; newPassword: string }): Promise<{ message: string }> {
+    const res = await apiClient.post('/auth/change-password', payload);
     return res.data;
   },
 
@@ -115,8 +134,18 @@ export const api = {
     return res.data;
   },
 
-  async registerRoleUser(payload: { name: string; email: string; role_id: number }): Promise<any> {
+  async registerRoleUser(payload: {
+    name: string;
+    email: string;
+    role_id: number;
+    password?: string;
+  }): Promise<any> {
     const res = await apiClient.post('/roles/users', payload);
+    return res.data;
+  },
+
+  async resetUserPassword(userId: string, password: string): Promise<{ message: string }> {
+    const res = await apiClient.patch(`/roles/users/${userId}/password`, { password });
     return res.data;
   },
 

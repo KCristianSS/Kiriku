@@ -224,4 +224,113 @@ describe('Pruebas de integración real Frontend ↔ Backend ↔ PostgreSQL (Cone
       }
     }
   });
+
+  it('3. Autenticación BCrypt real, JWT firmado, bloqueo de dev-admin-token en producción y acceso permitido/denegado RBAC', async () => {
+    memoryStorage.set('kiriku_admin_token', 'dev-admin-token');
+    const stamp = Date.now();
+    const testEmail = `sec.eval.${stamp}@kiriku.test`;
+    const initialPass = `EvalSegura${stamp}!`;
+    const updatedPass = `EvalNueva${stamp}!`;
+    let createdUserId: string | null = null;
+    const prevNodeEnv = process.env.NODE_ENV;
+
+    try {
+      const roleRows = await query<{ id: number }>('SELECT id FROM roles WHERE code = $1 LIMIT 1', ['evaluador']);
+      assert.ok(roleRows.length > 0, 'Rol evaluador debe existir');
+
+      const created = await api.registerRoleUser({
+        name: 'Evaluador Seguridad Test',
+        email: testEmail,
+        role_id: roleRows[0].id,
+        password: initialPass,
+      });
+      createdUserId = created.id;
+      assert.ok(createdUserId);
+
+      // Verificar en PostgreSQL que la contraseña quedó hasheada con BCrypt y nunca en texto plano
+      const storedRows = await query<{ password: string }>(
+        'SELECT password FROM public.usuarios WHERE id = $1 LIMIT 1',
+        [createdUserId]
+      );
+      assert.equal(storedRows.length, 1);
+      assert.notEqual(storedRows[0].password, initialPass);
+      assert.match(storedRows[0].password, /^\$2[aby]\$10\$/);
+
+      // Acceso denegado con contraseña incorrecta -> 401
+      await assert.rejects(
+        () => api.login({ email: testEmail, password: 'WrongPassword123!' }),
+        (err: any) => err?.response?.status === 401
+      );
+
+      // Acceso denegado con correo inexistente -> 401
+      await assert.rejects(
+        () => api.login({ email: `noexiste.${stamp}@kiriku.test`, password: initialPass }),
+        (err: any) => err?.response?.status === 401
+      );
+
+      // Login válido -> 200 y entrega JWT real
+      const loginRes = await api.login({ email: testEmail, password: initialPass });
+      assert.ok(loginRes.token && loginRes.token.split('.').length === 3);
+      assert.equal(loginRes.user.rol, 'evaluador');
+
+      memoryStorage.set('kiriku_admin_token', loginRes.token);
+      const me = await api.getMe();
+      assert.equal(me.email, testEmail);
+      assert.equal(me.rol, 'evaluador');
+
+      // Acceso permitido por RBAC (evaluador puede leer evaluaciones iniciales -> 200)
+      const evals = await api.getInitialEvaluations();
+      assert.ok(Array.isArray(evals));
+
+      // Acceso denegado por RBAC (evaluador NO puede gestionar roles -> 403)
+      await assert.rejects(
+        () => api.getRoles(),
+        (err: any) => err?.response?.status === 403
+      );
+
+      // Cambio de contraseña con BCrypt
+      await assert.rejects(
+        () => api.changePassword({ currentPassword: 'BadCurrent1!', newPassword: updatedPass }),
+        (err: any) => err?.response?.status === 401
+      );
+      await api.changePassword({ currentPassword: initialPass, newPassword: updatedPass });
+      await assert.rejects(
+        () => api.login({ email: testEmail, password: initialPass }),
+        (err: any) => err?.response?.status === 401
+      );
+      const relogin = await api.login({ email: testEmail, password: updatedPass });
+      assert.ok(relogin.token);
+
+      // En producción, dev-admin-token y admin-test-token quedan explícitamente deshabilitados (401)
+      process.env.NODE_ENV = 'production';
+      memoryStorage.set('kiriku_admin_token', 'dev-admin-token');
+      await assert.rejects(
+        () => api.getMe(),
+        (err: any) => err?.response?.status === 401
+      );
+      memoryStorage.set('kiriku_admin_token', 'admin-test-token');
+      await assert.rejects(
+        () => api.getMe(),
+        (err: any) => err?.response?.status === 401
+      );
+
+      // Pero el JWT real emitido por /auth/login sigue funcionando en producción (200)
+      memoryStorage.set('kiriku_admin_token', relogin.token);
+      const prodMe = await api.getMe();
+      assert.equal(prodMe.email, testEmail);
+    } finally {
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      memoryStorage.delete('kiriku_admin_token');
+
+      if (createdUserId) {
+        await query('DELETE FROM user_roles WHERE user_id = $1', [createdUserId]);
+        await query('DELETE FROM public.usuarios WHERE id = $1 OR LOWER(email) = LOWER($2)', [
+          createdUserId,
+          testEmail,
+        ]);
+        await query('DELETE FROM auth.users WHERE id = $1', [createdUserId]);
+      }
+    }
+  });
 });

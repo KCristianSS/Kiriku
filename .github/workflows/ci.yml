@@ -102,6 +102,7 @@ jobs:
           DATABASE_URL: postgresql://postgres:kiriku_ci_password@127.0.0.1:5432/kiriku?sslmode=disable
           DATABASE_SSL: "false"
           REDIS_URL: redis://127.0.0.1:6379
+          JWT_SECRET: kiriku-ci-persistent-jwt-secret-key-for-integration-tests-32b
           TZ: America/La_Paz
         run: npm run test:integration
 

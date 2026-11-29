@@ -35,6 +35,7 @@ const selectedRole = ref<number | string | null>(null);
 
 const newUserName = ref('');
 const newUserEmail = ref('');
+const newUserPassword = ref('');
 const newUserRole = ref<number | string | null>(null);
 
 const editingId = ref<number | string | null>(null);
@@ -169,10 +170,12 @@ async function registerUser() {
       name: newUserName.value.trim(),
       email: newUserEmail.value.trim(),
       role_id: Number(newUserRole.value),
+      ...(newUserPassword.value ? { password: newUserPassword.value } : {}),
     });
     notice.value = result.message || 'Usuario registrado exitosamente y rol asignado.';
     newUserName.value = '';
     newUserEmail.value = '';
+    newUserPassword.value = '';
     newUserRole.value = null;
     await load();
   } catch (e: any) {
@@ -440,7 +443,7 @@ onMounted(() => {
         </p>
       </div>
 
-      <form @submit.prevent="registerUser" class="grid gap-4 sm:grid-cols-3 items-end">
+      <form @submit.prevent="registerUser" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 items-end">
         <div>
           <label class="block text-xs font-semibold text-stone-700 mb-1">Nombre completo *</label>
           <input
@@ -465,6 +468,18 @@ onMounted(() => {
         </div>
 
         <div>
+          <label class="block text-xs font-semibold text-stone-700 mb-1">Contraseña inicial (opcional)</label>
+          <input
+            v-model="newUserPassword"
+            type="password"
+            minlength="8"
+            autocomplete="new-password"
+            placeholder="Mín. 8 car. (BCrypt)"
+            class="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm focus:border-[#289EAB] focus:outline-none"
+          />
+        </div>
+
+        <div>
           <label class="block text-xs font-semibold text-stone-700 mb-1">Rol a asignar *</label>
           <select
             v-model="newUserRole"
@@ -478,7 +493,7 @@ onMounted(() => {
           </select>
         </div>
 
-        <div class="sm:col-span-3 flex justify-end pt-2">
+        <div class="sm:col-span-2 lg:col-span-4 flex justify-end pt-2">
           <button
             type="submit"
             :disabled="busy || newUserRole === null || !newUserName.trim() || !newUserEmail.trim()"

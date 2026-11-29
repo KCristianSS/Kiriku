@@ -32,7 +32,19 @@ import {
   toDonationHistoryItem,
   type DonationHistoryRow,
 } from './donation-history';
-import { authenticate, requirePermission, signAuthToken, type AuthenticatedRequest } from './authorization';
+import {
+  areDevTokensEnabled,
+  authenticate,
+  requirePermission,
+  signAuthToken,
+  type AuthenticatedRequest,
+} from './authorization';
+import {
+  hashPassword,
+  LOCKED_PASSWORD_SENTINEL,
+  validatePasswordStrength,
+  verifyPassword,
+} from './password';
 import { cacheService, buildCacheKey } from './cache';
 import {
   DONATION_SORT_OPTIONS,
@@ -118,18 +130,167 @@ export function calculateAge(birthDateString: string | Date): number {
 }
 
 // -------------------------------------------------------------
-// 0. AUTENTICACIÓN ADMINISTRATIVA (LOGIN REAL)
+// 0. AUTENTICACIÓN ADMINISTRATIVA (LOGIN REAL CON BCRYPT + JWT)
 // -------------------------------------------------------------
+router.get('/auth/setup-status', async (_req: Request, res: Response) => {
+  try {
+    const rows = await query<{ total: number }>(
+      `SELECT COUNT(*)::int AS total
+       FROM public.usuarios
+       WHERE rol IN ('administrador', 'admin') AND activo = TRUE`
+    );
+    const totalAdmins = Number(rows[0]?.total ?? 0);
+    res.json({ requiresSetup: totalAdmins === 0 });
+  } catch (err: any) {
+    console.error('Error checking auth setup-status:', err);
+    res.status(500).json({ error: 'No se pudo verificar el estado de configuración inicial' });
+  }
+});
+
+router.post('/auth/setup-admin', async (req: Request, res: Response) => {
+  const nombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim() : '';
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+  if (nombre.length < 2 || nombre.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Nombre (mínimo 2 letras) y correo válido son obligatorios.' });
+  }
+
+  const strengthError = validatePasswordStrength(password);
+  if (strengthError) {
+    return res.status(400).json({ error: strengthError });
+  }
+
+  if (!dbPool) {
+    return res.status(503).json({ error: 'Base de datos no disponible para inicializar administrador.' });
+  }
+
+  const client = await dbPool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(74291041)');
+
+    const adminCheck = await client.query<{ total: number }>(
+      `SELECT COUNT(*)::int AS total
+       FROM public.usuarios
+       WHERE rol IN ('administrador', 'admin') AND activo = TRUE`
+    );
+    if (Number(adminCheck.rows[0]?.total ?? 0) > 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Ya existe una cuenta de administrador activa configurada.' });
+    }
+
+    const passwordHash = await hashPassword(password);
+
+    const existingAuth = await client.query<{ id: string }>(
+      'SELECT id FROM auth.users WHERE LOWER(email) = $1 LIMIT 1',
+      [email]
+    );
+
+    let userId: string;
+    if (existingAuth.rows.length > 0) {
+      userId = existingAuth.rows[0].id;
+    } else {
+      const insertedAuth = await client.query<{ id: string }>(
+        `INSERT INTO auth.users (
+           id, aud, role, email, raw_user_meta_data, raw_app_meta_data, created_at, updated_at
+         ) VALUES (
+           gen_random_uuid(), 'authenticated', 'authenticated', $1,
+           json_build_object('full_name', $2::text), json_build_object('provider', 'email', 'providers', array['email']),
+           NOW(), NOW()
+         ) RETURNING id`,
+        [email, nombre]
+      );
+      userId = insertedAuth.rows[0].id;
+    }
+
+    const roleRows = await client.query<{ id: number }>(
+      `SELECT id FROM roles WHERE code = 'administrador' AND active = TRUE LIMIT 1`
+    );
+    if (roleRows.rows.length > 0) {
+      await client.query(
+        `INSERT INTO user_roles (user_id, role_id)
+         VALUES ($1, $2)
+         ON CONFLICT (user_id, role_id) DO NOTHING`,
+        [userId, roleRows.rows[0].id]
+      );
+    }
+
+    await client.query(
+      `INSERT INTO public.usuarios (id, nombre, email, password, rol, activo, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 'administrador', TRUE, NOW(), NOW())
+       ON CONFLICT (email) DO UPDATE
+       SET nombre = EXCLUDED.nombre,
+           password = EXCLUDED.password,
+           rol = 'administrador',
+           activo = TRUE,
+           updated_at = NOW()`,
+      [userId, nombre, email, passwordHash]
+    );
+
+    const permRows = await client.query<{ code: string }>(
+      `SELECT DISTINCT p.code
+       FROM roles r
+       JOIN role_permissions rp ON rp.role_id = r.id
+       JOIN permissions p ON p.id = rp.permission_id
+       WHERE r.code = 'administrador' AND r.active = TRUE`
+    );
+
+    await client.query('COMMIT');
+
+    const jwtToken = signAuthToken({
+      sub: String(userId),
+      email,
+      rol: 'administrador',
+    });
+
+    await recordSystemLog({
+      user_id: String(userId),
+      user_email: email,
+      user_role: 'administrador',
+      action: 'AUTH_ADMIN_BOOTSTRAP',
+      module: 'auth',
+      status: 'success',
+      details: 'Cuenta inicial de administrador creada con hash BCrypt',
+    }).catch(() => {});
+
+    return res.status(201).json({
+      token: jwtToken,
+      user: {
+        id: userId,
+        nombre,
+        email,
+        rol: 'administrador',
+        permisos: permRows.rows.map((p) => p.code),
+      },
+      message: 'Administrador inicial configurado correctamente.',
+    });
+  } catch (err: any) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Error in /auth/setup-admin:', err);
+    return res.status(500).json({ error: 'No se pudo configurar la cuenta de administrador.' });
+  } finally {
+    client.release();
+  }
+});
+
 router.post('/auth/login', async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body || {};
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return res.status(400).json({ error: 'Correo y contraseña son obligatorios' });
     }
 
-    const cleanEmail = String(email).trim().toLowerCase();
-    const rows = await query<{ id: string; nombre: string; email: string; password: string; rol: string }>(
-      'SELECT id, nombre, email, password, rol FROM public.usuarios WHERE LOWER(email) = $1 LIMIT 1',
+    const cleanEmail = email.trim().toLowerCase();
+    const rows = await query<{
+      id: string;
+      nombre: string;
+      email: string;
+      password: string;
+      rol: string;
+      activo: boolean;
+    }>(
+      'SELECT id, nombre, email, password, rol, activo FROM public.usuarios WHERE LOWER(email) = $1 LIMIT 1',
       [cleanEmail]
     );
 
@@ -141,11 +302,25 @@ router.post('/auth/login', async (req: Request, res: Response) => {
         status: 'denied',
         details: 'Intento de inicio de sesión con correo no registrado',
       }).catch(() => {});
-      return res.status(404).json({ error: 'No existe una cuenta registrada con este correo' });
+      return res.status(401).json({ error: 'Correo o contraseña incorrectos.' });
     }
 
     const user = rows[0];
-    if (user.password !== password) {
+    if (user.activo === false) {
+      await recordSystemLog({
+        user_id: String(user.id),
+        user_email: user.email,
+        user_role: user.rol,
+        action: 'AUTH_LOGIN',
+        module: 'auth',
+        status: 'denied',
+        details: 'Intento de inicio de sesión en cuenta desactivada',
+      }).catch(() => {});
+      return res.status(403).json({ error: 'Tu cuenta está desactivada. Contacta al administrador.' });
+    }
+
+    const validPassword = await verifyPassword(password, user.password);
+    if (!validPassword) {
       await recordSystemLog({
         user_id: String(user.id),
         user_email: user.email,
@@ -155,7 +330,7 @@ router.post('/auth/login', async (req: Request, res: Response) => {
         status: 'denied',
         details: 'Contraseña incorrecta al iniciar sesión',
       }).catch(() => {});
-      return res.status(401).json({ error: 'Contraseña incorrecta. Por favor verifica tus credenciales.' });
+      return res.status(401).json({ error: 'Correo o contraseña incorrectos.' });
     }
 
     const permRows = await query<{ code: string }>(
@@ -207,6 +382,61 @@ router.post('/auth/login', async (req: Request, res: Response) => {
   }
 });
 
+router.post('/auth/change-password', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+
+  if (!currentPassword || !newPassword) {
+    return res.status(400).json({ error: 'Debes ingresar tu contraseña actual y la nueva contraseña.' });
+  }
+
+  const strengthError = validatePasswordStrength(newPassword);
+  if (strengthError) {
+    return res.status(400).json({ error: strengthError });
+  }
+
+  try {
+    const rows = await query<{ id: string; email: string; password: string; rol: string }>(
+      'SELECT id, email, password, rol FROM public.usuarios WHERE id::text = $1 LIMIT 1',
+      [req.userId]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Usuario no encontrado en el directorio local.' });
+    }
+
+    const validCurrent = await verifyPassword(currentPassword, rows[0].password);
+    if (!validCurrent) {
+      await recordSystemLog({
+        ...getActorMeta(req),
+        action: 'AUTH_PASSWORD_CHANGE',
+        module: 'auth',
+        status: 'denied',
+        details: 'Contraseña actual incorrecta al solicitar cambio de contraseña',
+      }).catch(() => {});
+      return res.status(401).json({ error: 'La contraseña actual es incorrecta.' });
+    }
+
+    const newHash = await hashPassword(newPassword);
+    await query(
+      'UPDATE public.usuarios SET password = $1, updated_at = NOW() WHERE id = $2',
+      [newHash, rows[0].id]
+    );
+
+    await recordSystemLog({
+      ...getActorMeta(req),
+      action: 'AUTH_PASSWORD_CHANGE',
+      module: 'auth',
+      status: 'success',
+      details: 'Contraseña actualizada correctamente con BCrypt',
+    }).catch(() => {});
+
+    return res.json({ message: 'Contraseña actualizada correctamente.' });
+  } catch (err: any) {
+    console.error('Error changing password:', err);
+    return res.status(500).json({ error: 'No se pudo actualizar la contraseña.' });
+  }
+});
+
 router.get('/auth/me', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userRows = await query<{ id: string; nombre: string; email: string; rol: string }>(
@@ -217,8 +447,8 @@ router.get('/auth/me', authenticate, async (req: AuthenticatedRequest, res: Resp
     res.json({
       userId: req.userId,
       nombre: u?.nombre || 'Administrador',
-      email: u?.email || '',
-      rol: u?.rol || (req.userId === '00000000-0000-0000-0000-000000000001' ? 'administrador' : 'usuario'),
+      email: u?.email || req.userEmail || '',
+      rol: u?.rol || req.userRole || (req.userId === '00000000-0000-0000-0000-000000000001' ? 'administrador' : 'usuario'),
       permissions: req.permissions || [],
     });
   } catch (err: any) {
@@ -228,6 +458,9 @@ router.get('/auth/me', authenticate, async (req: AuthenticatedRequest, res: Resp
 });
 
 router.get('/auth/demo-users', async (_req: Request, res: Response) => {
+  if (!areDevTokensEnabled()) {
+    return res.status(404).json([]);
+  }
   try {
     const rows = await query<{ id: string; nombre: string; email: string; rol: string }>(
       'SELECT id, nombre, email, rol FROM public.usuarios WHERE activo = TRUE ORDER BY id ASC LIMIT 6'
@@ -5149,13 +5382,21 @@ router.post('/roles/users', authenticate, requirePermission('users.manage_roles'
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const roleId = Number(req.body?.role_id);
+  const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
 
   if (name.length < 2 || name.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !Number.isInteger(roleId) || roleId < 1) {
     return res.status(400).json({ error: 'Nombre (mínimo 2 letras), correo válido y rol obligatorio son requeridos' });
   }
 
+  if (rawPassword.length > 0) {
+    const strengthError = validatePasswordStrength(rawPassword);
+    if (strengthError) {
+      return res.status(400).json({ error: strengthError });
+    }
+  }
+
   try {
-    const roles = await query('SELECT id FROM roles WHERE id = $1 AND active = TRUE', [roleId]);
+    const roles = await query<{ id: number; code: string }>('SELECT id, code FROM roles WHERE id = $1 AND active = TRUE', [roleId]);
     if (!roles.length) {
       return res.status(400).json({ error: 'Selecciona un rol activo válido' });
     }
@@ -5212,17 +5453,18 @@ router.post('/roles/users', authenticate, requirePermission('users.manage_roles'
       [createdUserId, roleId, (req as any).userId || null]
     );
 
-    // Registro opcional en public.usuarios si existe
-    try {
-      await query(
-        `INSERT INTO usuarios (nombre, email, rol, activo, created_at)
-         VALUES ($1, $2, (SELECT code FROM roles WHERE id = $3), TRUE, NOW())
-         ON CONFLICT DO NOTHING`,
-        [name, createdEmail, roleId]
-      );
-    } catch {
-      // Ignorar si public.usuarios tiene otro formato
-    }
+    // Sincronizar en public.usuarios con hash BCrypt si se especificó contraseña (o bloqueada hasta asignación)
+    const storedPassword = rawPassword.length > 0 ? await hashPassword(rawPassword) : LOCKED_PASSWORD_SENTINEL;
+    await query(
+      `INSERT INTO public.usuarios (id, nombre, email, password, rol, activo, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, TRUE, NOW(), NOW())
+       ON CONFLICT (email) DO UPDATE
+       SET nombre = EXCLUDED.nombre,
+           rol = EXCLUDED.rol,
+           password = CASE WHEN $6 THEN EXCLUDED.password ELSE public.usuarios.password END,
+           updated_at = NOW()`,
+      [createdUserId, name, createdEmail, storedPassword, roles[0].code, rawPassword.length > 0]
+    );
 
     await recordSystemLog({
       ...getActorMeta(req),
@@ -5240,6 +5482,65 @@ router.post('/roles/users', authenticate, requirePermission('users.manage_roles'
   } catch (error: any) {
     console.error('Error registrando usuario:', error);
     res.status(500).json({ error: 'No se pudo registrar el usuario' });
+  }
+});
+
+router.patch('/roles/users/:userId/password', authenticate, requirePermission('users.manage_roles'), async (req, res) => {
+  const { userId } = req.params;
+  const newPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) {
+    return res.status(400).json({ error: 'Identificador de usuario inválido' });
+  }
+  const strengthError = validatePasswordStrength(newPassword);
+  if (strengthError) {
+    return res.status(400).json({ error: strengthError });
+  }
+
+  try {
+    const authUser = await query<{ id: string; email: string; nombre: string | null }>(
+      `SELECT id, email, raw_user_meta_data->>'full_name' AS nombre
+       FROM auth.users WHERE id = $1 LIMIT 1`,
+      [userId]
+    );
+    if (authUser.length === 0) {
+      return res.status(404).json({ error: 'Usuario no encontrado' });
+    }
+
+    const hash = await hashPassword(newPassword);
+    const updated = await query<{ id: string }>(
+      `UPDATE public.usuarios
+       SET password = $1, updated_at = NOW()
+       WHERE id = $2 OR LOWER(email) = LOWER($3)
+       RETURNING id`,
+      [hash, userId, authUser[0].email]
+    );
+
+    if (updated.length === 0) {
+      const roleRows = await query<{ code: string }>(
+        `SELECT r.code
+         FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+         WHERE ur.user_id = $1 LIMIT 1`,
+        [userId]
+      );
+      await query(
+        `INSERT INTO public.usuarios (id, nombre, email, password, rol, activo, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, TRUE, NOW(), NOW())`,
+        [userId, authUser[0].nombre || 'Usuario Kirikú', authUser[0].email, hash, roleRows[0]?.code || 'voluntario']
+      );
+    }
+
+    await recordSystemLog({
+      ...getActorMeta(req),
+      action: 'ROLE_USER_PASSWORD_RESET',
+      module: 'roles',
+      status: 'success',
+      details: `Credencial BCrypt actualizada para ${authUser[0].email}`,
+    }).catch(() => {});
+
+    return res.json({ message: `Contraseña actualizada con hash seguro para ${authUser[0].email}.` });
+  } catch (error) {
+    console.error('Error actualizando contraseña de usuario:', error);
+    return res.status(500).json({ error: 'No se pudo actualizar la contraseña del usuario' });
   }
 });
 

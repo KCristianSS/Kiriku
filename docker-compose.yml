@@ -19,6 +19,7 @@ services:
       - ./supabase/migrations/202611240001_donaciones_ofrecidas.sql:/docker-entrypoint-initdb.d/05-donaciones-ofrecidas.sql:ro
       - ./supabase/migrations/202611240002_donation_needs_and_recipients.sql:/docker-entrypoint-initdb.d/06-donation-needs.sql:ro
       - ./supabase/migrations/202611250001_audit_logs_and_export_rbac.sql:/docker-entrypoint-initdb.d/07-audit-logs.sql:ro
+      - ./supabase/migrations/202611280001_security_password_hashes.sql:/docker-entrypoint-initdb.d/08-security-password-hashes.sql:ro
       - ./docker/postgres/init/99-seed.sql:/docker-entrypoint-initdb.d/99-seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-kiriku}"]
@@ -61,6 +62,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-kiriku_local_dev}@postgres:5432/${POSTGRES_DB:-kiriku}?sslmode=disable}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       JWT_SECRET: ${JWT_SECRET:-}
+      REQUIRE_PERSISTENT_JWT: ${REQUIRE_PERSISTENT_JWT:-false}
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
