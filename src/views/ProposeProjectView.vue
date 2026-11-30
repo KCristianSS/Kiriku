@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api/client';
 import type { Organizacion, ProposeProjectPayload, Proyecto } from '../types';
+import { useAuthAccess } from '../composables/useAuthAccess';
 import {
   Building2,
   Sparkles,
@@ -18,9 +19,20 @@ import {
   ShieldCheck,
   PlusCircle,
   HelpCircle,
+  Upload,
 } from 'lucide-vue-next';
 
 const router = useRouter();
+const { role, permissions, isAuthenticated, refreshAccess } = useAuthAccess();
+
+const canReviewProjects = computed(() => {
+  if (!isAuthenticated.value) return false;
+  return (
+    role.value === 'administrador' ||
+    role.value === 'gestor_proyectos' ||
+    permissions.value.includes('projects.review')
+  );
+});
 
 // Form state
 const titulo = ref('');
@@ -86,8 +98,80 @@ async function loadOrganizaciones() {
   }
 }
 
+const coverPreviewError = ref(false);
+const isUploadingImage = ref(false);
+const imageUploadError = ref<string | null>(null);
+
+watch(portadaUrl, () => {
+  coverPreviewError.value = false;
+});
+
+async function compressImageToBase64(file: File): Promise<{ tipo_mime: string; datos_base64: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo seleccionado.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('El archivo seleccionado no es una imagen válida.'));
+      img.onload = () => {
+        const maxWidth = 1200;
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const targetW = Math.max(1, Math.round(img.width * scale));
+        const targetH = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('No se pudo procesar la imagen en el navegador.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const targetMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        const dataUrl = canvas.toDataURL(targetMime, 0.82);
+        const base64 = dataUrl.split(',')[1] || '';
+        resolve({ tipo_mime: targetMime, datos_base64: base64 });
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleImageFileUpload(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+
+  imageUploadError.value = null;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    imageUploadError.value = 'Formato no compatible. Sube una imagen JPG, PNG o WEBP.';
+    input.value = '';
+    return;
+  }
+
+  isUploadingImage.value = true;
+  try {
+    const processed = await compressImageToBase64(file);
+    const uploaded = await api.uploadProjectImage({
+      nombre: file.name,
+      tipo_mime: processed.tipo_mime,
+      datos_base64: processed.datos_base64,
+    });
+    portadaUrl.value = uploaded.url;
+    coverPreviewError.value = false;
+  } catch (err: any) {
+    imageUploadError.value =
+      err?.response?.data?.error || err?.message || 'No se pudo subir la imagen.';
+  } finally {
+    isUploadingImage.value = false;
+    input.value = '';
+  }
+}
+
 onMounted(() => {
   loadOrganizaciones();
+  refreshAccess();
 });
 
 // Live validation for execution dates (KIR-109)
@@ -266,6 +350,7 @@ function handleResetForm() {
           </router-link>
 
           <router-link
+            v-if="canReviewProjects"
             to="/admin/revision"
             class="w-full sm:w-auto px-6 py-2.5 bg-[#0D9488] hover:bg-[#0F766E] text-white text-sm font-semibold rounded-xl transition-all shadow-xs"
           >
@@ -278,6 +363,13 @@ function handleResetForm() {
           >
             Proponer otro proyecto
           </button>
+
+          <router-link
+            to="/"
+            class="w-full sm:w-auto px-6 py-2.5 bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 text-sm font-semibold rounded-xl transition-colors"
+          >
+            Volver al Catálogo
+          </router-link>
         </div>
       </div>
 
@@ -622,16 +714,78 @@ function handleResetForm() {
               </h2>
             </div>
 
-            <!-- URL input -->
-            <div class="space-y-1.5">
-              <div class="relative">
-                <ImageIcon class="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  v-model="portadaUrl"
-                  type="url"
-                  placeholder="https://ejemplo.com/imagen.jpg (o selecciona una plantilla abajo)"
-                  class="w-full pl-10 pr-4 py-2.5 text-sm bg-stone-50 border border-stone-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]"
-                />
+            <!-- Subir archivo desde el equipo o pegar URL -->
+            <div class="space-y-3">
+              <div class="flex flex-col sm:flex-row gap-2.5">
+                <label
+                  class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#E8F6F8] hover:bg-[#d5eef1] text-[#1E7B85] border border-[#289EAB]/30 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Upload class="w-4 h-4" />
+                  <span>{{ isUploadingImage ? 'Subiendo imagen...' : 'Subir imagen desde tu equipo' }}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    class="sr-only"
+                    :disabled="isUploadingImage"
+                    @change="handleImageFileUpload"
+                  />
+                </label>
+
+                <div class="relative flex-1">
+                  <ImageIcon class="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    v-model="portadaUrl"
+                    type="text"
+                    placeholder="O pega el enlace directo de una imagen (.jpg, .png, .webp)"
+                    class="w-full pl-10 pr-4 py-2.5 text-sm bg-stone-50 border border-stone-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]"
+                  />
+                </div>
+              </div>
+
+              <div
+                v-if="imageUploadError"
+                class="flex items-start gap-2 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg p-2.5"
+              >
+                <AlertTriangle class="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{{ imageUploadError }}</span>
+              </div>
+
+              <p class="text-[11px] text-stone-500">
+                Puedes subir una foto JPG/PNG/WEBP (se guarda en la BD bajo una ruta <span class="font-mono">/api/imagenes/...</span>), pegar un enlace directo a una imagen o elegir una plantilla. Si lo dejas vacío, el catálogo mostrará automáticamente una portada diseñada con el estilo de Kirikú.
+              </p>
+
+              <!-- Live preview or invalid URL warning -->
+              <div v-if="portadaUrl.trim()" class="rounded-xl border border-stone-200 bg-stone-50 p-3">
+                <div
+                  v-if="coverPreviewError"
+                  class="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5"
+                >
+                  <AlertTriangle class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    Este enlace no pudo cargarse como imagen directa (puede ser una página web o un archivo bloqueado). Si lo envías así, en el catálogo se mostrará la portada automática de Kirikú, o puedes subir una foto desde tu equipo.
+                  </span>
+                </div>
+                <div v-else class="flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3">
+                    <img
+                      :src="portadaUrl.trim()"
+                      alt="Vista previa de portada"
+                      @error="coverPreviewError = true"
+                      class="w-24 h-16 object-cover rounded-lg border border-stone-200 shrink-0 bg-white"
+                    />
+                    <div class="text-xs text-stone-600">
+                      <div class="font-semibold text-stone-800">Vista previa de portada</div>
+                      <div class="text-[11px] text-stone-500">La imagen cargó correctamente.</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    @click="portadaUrl = ''"
+                    class="text-xs font-semibold text-stone-500 hover:text-rose-700 cursor-pointer"
+                  >
+                    Quitar
+                  </button>
+                </div>
               </div>
             </div>
 

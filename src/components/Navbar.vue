@@ -13,10 +13,15 @@ const navItems = [
   { name: 'Seguimiento', path: '/seguimiento' },
   { name: 'Seguimiento de proyectos', path: '/seguimiento-proyecto' },
   { name: 'Proponer Proyecto', path: '/proponer' },
-  { name: 'Ofrecer Donación', path: '/ofrecer-donacion' },
   { name: 'Donaciones', path: '/donaciones' },
   { name: 'Administración', path: '/admin' },
 ];
+
+function isActiveNav(itemPath: string) {
+  if (route.path === itemPath) return true;
+  if (itemPath === '/donaciones' && route.path === '/ofrecer-donacion') return true;
+  return itemPath !== '/' && route.path.startsWith(itemPath + '/');
+}
 
 function navigate(path: string) {
   router.push(path);
@@ -56,7 +61,7 @@ function navigate(path: string) {
             @click="navigate(item.path)"
             :class="[
               'px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap',
-              route.path === item.path || (item.path !== '/' && route.path.startsWith(item.path + '/'))
+              isActiveNav(item.path)
                 ? 'bg-[#289EAB] text-white shadow-xs'
                 : 'text-stone-700 hover:text-[#1E7B85] hover:bg-[#E8F6F8]'
             ]"

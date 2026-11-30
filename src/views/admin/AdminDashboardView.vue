@@ -381,7 +381,7 @@ onMounted(() => {
       </router-link>
 
       <router-link
-        to="/donaciones"
+        to="/admin/donaciones"
         class="bg-white rounded-2xl border border-stone-200 hover:border-[#EB455F] p-5 shadow-xs transition-all flex items-center justify-between group"
       >
         <div class="flex items-center gap-3.5">

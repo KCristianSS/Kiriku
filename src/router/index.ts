@@ -136,6 +136,12 @@ const routes: RouteRecordRaw[] = [
     component: AuditLogsView,
     meta: { requiresAuth: true },
   },
+  {
+    path: '/admin/donaciones',
+    name: 'admin-donations',
+    component: DonationsView,
+    meta: { requiresAuth: true },
+  },
 
   {
     path: '/:pathMatch(.*)*',

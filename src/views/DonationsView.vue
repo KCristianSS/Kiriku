@@ -31,6 +31,8 @@ import {
   Heart,
   Sparkles,
   Download,
+  SlidersHorizontal,
+  ArrowLeft,
 } from 'lucide-vue-next';
 import { useDonationsStore } from '../stores/donations';
 import { api } from '../api/client';
@@ -54,21 +56,35 @@ type DonationsTab = 'trazabilidad' | 'historial' | 'necesidades';
 const route = useRoute();
 const router = useRouter();
 const store = useDonationsStore();
-const { canExport, exporting, exportNotice, refreshAccess, downloadCsv } = useAuthAccess();
+const { canExport, isAuthenticated, role, permissions, exporting, exportNotice, refreshAccess, downloadCsv } = useAuthAccess();
 
-function resolveTabFromQuery(q: unknown): DonationsTab {
-  if (q === 'historial' || q === 'necesidades' || q === 'trazabilidad') {
-    return q;
-  }
-  return 'trazabilidad';
+const isAdminView = computed(() => route.path.startsWith('/admin'));
+const canAccessAdminDonations = computed(() => {
+  if (!isAuthenticated.value) return false;
+  return (
+    role.value === 'administrador' ||
+    role.value === 'gestor_proyectos' ||
+    permissions.value.includes('donations.manage')
+  );
+});
+
+const showAdvancedDonationsFilters = ref(false);
+const showAdvancedHistoryFilters = ref(false);
+const showAdvancedNeedsFilters = ref(false);
+
+function resolveTabFromQuery(q: unknown, adminMode: boolean): DonationsTab {
+  if (q === 'necesidades') return 'necesidades';
+  if (q === 'historial') return 'historial';
+  if (q === 'trazabilidad' && adminMode) return 'trazabilidad';
+  return adminMode ? 'trazabilidad' : 'historial';
 }
 
-const activeTab = ref<DonationsTab>(resolveTabFromQuery(route.query.tab));
+const activeTab = ref<DonationsTab>(resolveTabFromQuery(route.query.tab, route.path.startsWith('/admin')));
 
 watch(
-  () => route.query.tab,
-  (val) => {
-    const resolved = resolveTabFromQuery(val);
+  () => [route.query.tab, route.path] as const,
+  ([val, path]) => {
+    const resolved = resolveTabFromQuery(val, path.startsWith('/admin'));
     if (resolved !== activeTab.value) {
       activeTab.value = resolved;
     }
@@ -76,6 +92,9 @@ watch(
 );
 
 function setTab(tab: DonationsTab) {
+  if (tab === 'trazabilidad' && !isAdminView.value) {
+    tab = 'historial';
+  }
   activeTab.value = tab;
   router.replace({ query: { ...route.query, tab } });
   if (tab === 'historial' && !history.value && !historyLoading.value) {
@@ -876,22 +895,41 @@ onMounted(() => {
 
 <template>
   <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-6">
+    <!-- Admin Back Link -->
+    <div v-if="isAdminView" class="flex items-center justify-between">
+      <router-link
+        to="/admin"
+        class="inline-flex items-center gap-2 text-sm font-semibold text-stone-600 hover:text-stone-900 transition-colors"
+      >
+        <ArrowLeft class="w-4 h-4" />
+        <span>Volver al Panel de Administración</span>
+      </router-link>
+      <router-link
+        to="/donaciones"
+        class="text-xs font-semibold text-[#1E7B85] hover:underline"
+      >
+        Ver vista pública de Donaciones
+      </router-link>
+    </div>
+
     <!-- Header Band -->
-    <div class="bg-white border border-stone-200 rounded-2xl p-6 sm:p-8 shadow-xs">
+    <div class="bg-white border border-stone-200 rounded-2xl p-6 sm:p-8 shadow-xs space-y-5">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
         <div class="max-w-2xl">
           <div class="flex flex-wrap items-center gap-2 text-xs font-medium text-stone-500 mb-2">
-            <span>Gestión Solidaria</span>
-            <span aria-hidden="true">·</span>
-            <span>Historial y Necesidades</span>
+            <span>{{ isAdminView ? 'Administración · Custodia y Entregas' : 'Transparencia y Apoyo Solidario' }}</span>
             <span aria-hidden="true">·</span>
             <span class="font-mono text-[#1E7B85]">Donante → Donación → Receptor</span>
           </div>
           <h1 class="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight">
-            Donaciones, Historial y Necesidades
+            {{ isAdminView ? 'Gestión y Trazabilidad de Donaciones' : 'Donaciones y Transparencia' }}
           </h1>
           <p class="text-sm text-stone-600 mt-1.5 leading-relaxed">
-            Administra cada aporte económico o en especie, consulta el historial transparente, registra necesidades de receptores y audita la trazabilidad completa.
+            {{
+              isAdminView
+                ? 'Confirma donaciones ofrecidas, registra aportes recibidos en oficina o banco y vincula cada entrega con su receptor final.'
+                : 'Conoce cómo llegan los aportes a los proyectos comunitarios, revisa el historial transparente o registra una necesidad de apoyo.'
+            }}
           </p>
         </div>
 
@@ -906,26 +944,66 @@ onMounted(() => {
           </button>
 
           <router-link
+            v-if="!isAdminView"
             to="/ofrecer-donacion"
-            class="px-4 py-2.5 bg-[#E8F6F8] hover:bg-[#d5eef1] text-[#1E7B85] border border-[#289EAB]/30 text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+            class="px-5 py-2.5 bg-[#EB455F] hover:bg-[#d63851] text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 shadow-xs whitespace-nowrap shrink-0"
           >
             <HeartHandshake class="w-4 h-4" />
             <span>Ofrecer donación</span>
           </router-link>
 
+          <router-link
+            v-if="!isAdminView && canAccessAdminDonations"
+            to="/admin/donaciones"
+            class="px-4 py-2.5 bg-stone-900 hover:bg-stone-800 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+          >
+            <ShieldCheck class="w-4 h-4" />
+            <span>Gestionar en Admin</span>
+          </router-link>
+
           <button
+            v-if="isAdminView"
             @click="openCreateModal"
             class="px-5 py-2.5 bg-[#EB455F] hover:bg-[#d63851] text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus class="w-4 h-4" />
-            <span>Registrar donación</span>
+            <span>Registrar donación recibida</span>
           </button>
         </div>
       </div>
 
-      <!-- Module Tabs for all 4 Donation Stories -->
-      <div class="mt-6 pt-5 border-t border-stone-100 flex flex-wrap items-center gap-2">
+      <!-- Simple 3-step Flow Guide (Public clarity) -->
+      <div
+        v-if="!isAdminView"
+        class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-4 border-t border-stone-100 text-xs"
+      >
+        <div class="flex items-start gap-2.5 bg-stone-50 rounded-xl p-3 border border-stone-200/70">
+          <span class="w-6 h-6 rounded-lg bg-[#FDECEF] text-[#EB455F] font-bold flex items-center justify-center shrink-0">1</span>
+          <div>
+            <div class="font-bold text-stone-900">El donante ofrece su aporte</div>
+            <div class="text-stone-500 mt-0.5">En "Ofrecer donación" elige aporte económico o en especie y modalidad de entrega.</div>
+          </div>
+        </div>
+        <div class="flex items-start gap-2.5 bg-stone-50 rounded-xl p-3 border border-stone-200/70">
+          <span class="w-6 h-6 rounded-lg bg-[#E8F6F8] text-[#1E7B85] font-bold flex items-center justify-center shrink-0">2</span>
+          <div>
+            <div class="font-bold text-stone-900">Kirikú confirma recepción</div>
+            <div class="text-stone-500 mt-0.5">El equipo valida el ingreso en Administración y genera su código único KIR-DON.</div>
+          </div>
+        </div>
+        <div class="flex items-start gap-2.5 bg-stone-50 rounded-xl p-3 border border-stone-200/70">
+          <span class="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-700 font-bold flex items-center justify-center shrink-0">3</span>
+          <div>
+            <div class="font-bold text-stone-900">Entrega y transparencia</div>
+            <div class="text-stone-500 mt-0.5">Se asigna a un proyecto o comunidad y queda visible en el historial público.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Module Tabs -->
+      <div class="pt-4 border-t border-stone-100 flex flex-wrap items-center gap-2">
         <button
+          v-if="isAdminView"
           type="button"
           @click="setTab('trazabilidad')"
           :class="[
@@ -936,7 +1014,7 @@ onMounted(() => {
           ]"
         >
           <Truck class="w-4 h-4" />
-          <span>Trazabilidad y Entregas</span>
+          <span>Custodia y Entregas</span>
           <span
             :class="[
               'px-2 py-0.5 rounded-full text-[11px] font-mono tabular-nums',
@@ -972,7 +1050,7 @@ onMounted(() => {
           ]"
         >
           <ClipboardList class="w-4 h-4" />
-          <span>Necesidades y Receptores</span>
+          <span>Necesidades de Apoyo</span>
           <span
             v-if="needsList.length"
             :class="[
@@ -1029,9 +1107,9 @@ onMounted(() => {
     </div>
 
     <!-- ================================================================ -->
-    <!-- TAB 1: TRAZABILIDAD Y ENTREGAS (KIR-32 & KIR-30) -->
+    <!-- TAB 1: TRAZABILIDAD Y ENTREGAS (SOLO ADMIN) -->
     <!-- ================================================================ -->
-    <section v-show="activeTab === 'trazabilidad'" class="space-y-6">
+    <section v-if="isAdminView" v-show="activeTab === 'trazabilidad'" class="space-y-6">
       <!-- KPI Row (Tabular Numerals) -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white border border-stone-200 rounded-2xl p-5">
@@ -1100,7 +1178,7 @@ onMounted(() => {
             />
           </div>
 
-          <div class="flex flex-wrap items-center gap-2.5">
+          <div class="flex flex-wrap items-center gap-2">
             <div class="inline-flex items-center gap-1 p-1 bg-stone-100 rounded-xl">
               <button
                 type="button"
@@ -1123,21 +1201,6 @@ onMounted(() => {
             </div>
 
             <select
-              v-model="categoriaFilter"
-              @change="applyDonationsFilter"
-              aria-label="Filtrar por categoría en especie"
-              class="px-3 py-2 text-xs font-semibold bg-stone-50 border border-stone-200 rounded-xl text-stone-700 focus:outline-none focus:ring-2 focus:ring-[#289EAB]/30"
-            >
-              <option value="">Todas las categorías</option>
-              <option value="alimentos">Alimentos</option>
-              <option value="ropa_abrigo">Ropa y abrigo</option>
-              <option value="utiles_escolares">Útiles escolares</option>
-              <option value="salud_higiene">Salud e higiene</option>
-              <option value="herramientas">Herramientas</option>
-              <option value="otros">Otros</option>
-            </select>
-
-            <select
               v-model="estadoFilter"
               @change="applyDonationsFilter"
               aria-label="Filtrar por estado de entrega"
@@ -1150,12 +1213,57 @@ onMounted(() => {
               <option value="entrega_parcial">Entrega parcial</option>
               <option value="entregada">Entregada y trazada</option>
             </select>
+
+            <button
+              type="button"
+              @click="showAdvancedDonationsFilters = !showAdvancedDonationsFilters"
+              class="px-3 py-2 text-xs font-semibold bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <SlidersHorizontal class="w-3.5 h-3.5" />
+              <span>{{ showAdvancedDonationsFilters ? 'Menos filtros' : 'Más filtros' }}</span>
+            </button>
+
+            <button
+              type="submit"
+              class="px-3.5 py-2 bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Buscar
+            </button>
+
+            <button
+              v-if="canExport"
+              type="button"
+              @click="handleExportDonations"
+              :disabled="exporting"
+              class="px-3.5 py-2 bg-[#289EAB] hover:bg-[#1E7B85] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <Download class="w-3.5 h-3.5" />
+              <span>{{ exporting ? 'Exportando...' : 'Exportar CSV' }}</span>
+            </button>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-100 text-xs">
+        <div
+          v-if="showAdvancedDonationsFilters"
+          class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-stone-100 text-xs"
+        >
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-medium text-stone-600">Monto (Bs.):</span>
+            <select
+              v-model="categoriaFilter"
+              @change="applyDonationsFilter"
+              aria-label="Filtrar por categoría en especie"
+              class="px-3 py-1.5 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-700"
+            >
+              <option value="">Todas las categorías</option>
+              <option value="alimentos">Alimentos</option>
+              <option value="ropa_abrigo">Ropa y abrigo</option>
+              <option value="utiles_escolares">Útiles escolares</option>
+              <option value="salud_higiene">Salud e higiene</option>
+              <option value="herramientas">Herramientas</option>
+              <option value="otros">Otros</option>
+            </select>
+
+            <span class="font-medium text-stone-600 ml-1">Monto (Bs.):</span>
             <input
               v-model="montoMin"
               type="number"
@@ -1187,25 +1295,6 @@ onMounted(() => {
               <option value="monto_asc">Menor monto (Bs.)</option>
               <option value="donante_asc">Donante (A-Z)</option>
             </select>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <button
-              type="submit"
-              class="px-3.5 py-1.5 bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Aplicar filtros
-            </button>
-            <button
-              v-if="canExport"
-              type="button"
-              @click="handleExportDonations"
-              :disabled="exporting"
-              class="px-3.5 py-1.5 bg-[#289EAB] hover:bg-[#1E7B85] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-            >
-              <Download class="w-3.5 h-3.5" />
-              <span>{{ exporting ? 'Exportando...' : 'Exportar CSV' }}</span>
-            </button>
           </div>
         </div>
 
@@ -1499,75 +1588,103 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- Filter Form -->
+      <!-- Filter Form (Compact by default, expandable advanced filters) -->
       <form
         @submit.prevent="loadHistory(1)"
         class="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs space-y-3"
       >
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-          <label class="relative sm:col-span-2 lg:col-span-2">
-            <span class="block text-[11px] font-semibold text-stone-500 mb-1">Buscar aporte</span>
-            <Search class="w-4 h-4 text-stone-400 absolute left-3 bottom-3 pointer-events-none" />
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="relative flex-1 max-w-md">
+            <Search class="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               v-model="historyQuery"
               maxlength="120"
-              placeholder="Donante, proyecto, código o receptor"
-              class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-stone-200 bg-stone-50 text-sm focus:outline-none focus:ring-2 focus:ring-[#289EAB]"
+              placeholder="Buscar por donante, proyecto o código..."
+              class="w-full pl-10 pr-4 py-2 rounded-xl border border-stone-200 bg-stone-50 text-sm focus:outline-none focus:ring-2 focus:ring-[#289EAB]"
               aria-label="Buscar en el historial"
             />
-          </label>
+          </div>
 
-          <label>
-            <span class="block text-[11px] font-semibold text-stone-500 mb-1">Tipo</span>
+          <div class="flex flex-wrap items-center gap-2">
             <select
               v-model="historyType"
-              class="w-full px-3 py-2.5 rounded-xl border border-stone-200 bg-stone-50 text-sm focus:outline-none focus:ring-2 focus:ring-[#289EAB]"
+              @change="loadHistory(1)"
+              class="px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 text-xs font-semibold text-stone-700 focus:outline-none focus:ring-2 focus:ring-[#289EAB]"
               aria-label="Filtrar por tipo de donación"
             >
               <option value="">Todos los tipos</option>
               <option value="economica">Económica</option>
               <option value="especie">En especie</option>
             </select>
-          </label>
 
-          <label>
-            <span class="block text-[11px] font-semibold text-stone-500 mb-1">Proyecto destino</span>
             <select
               v-model="historyProject"
-              class="w-full px-3 py-2.5 rounded-xl border border-stone-200 bg-stone-50 text-sm focus:outline-none focus:ring-2 focus:ring-[#289EAB]"
+              @change="loadHistory(1)"
+              class="px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 text-xs font-semibold text-stone-700 max-w-52 focus:outline-none focus:ring-2 focus:ring-[#289EAB]"
               aria-label="Filtrar por proyecto"
             >
-              <option value="">Todos los destinos</option>
+              <option value="">Todos los proyectos</option>
               <option v-for="project in proyectos" :key="project.id" :value="String(project.id)">
                 {{ project.titulo }}
               </option>
             </select>
-          </label>
 
-          <label class="text-[11px] font-semibold text-stone-500">
-            Desde
-            <input
-              v-model="historyFrom"
-              type="date"
-              class="mt-1 block w-full px-2.5 py-2.5 rounded-xl border border-stone-200 bg-stone-50 text-xs focus:outline-none focus:ring-2 focus:ring-[#289EAB]"
-            />
-          </label>
+            <button
+              type="button"
+              @click="showAdvancedHistoryFilters = !showAdvancedHistoryFilters"
+              class="px-3 py-2 text-xs font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-xl inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <SlidersHorizontal class="w-3.5 h-3.5" />
+              <span>{{ showAdvancedHistoryFilters ? 'Menos filtros' : 'Más filtros' }}</span>
+            </button>
 
-          <label class="text-[11px] font-semibold text-stone-500">
-            Hasta
-            <input
-              v-model="historyTo"
-              type="date"
-              class="mt-1 block w-full px-2.5 py-2.5 rounded-xl border border-stone-200 bg-stone-50 text-xs focus:outline-none focus:ring-2 focus:ring-[#289EAB]"
-            />
-          </label>
+            <button
+              type="submit"
+              :disabled="historyLoading"
+              class="inline-flex items-center gap-1.5 px-4 py-2 bg-[#289EAB] hover:bg-[#1E7B85] text-white text-xs font-semibold rounded-xl disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Search class="w-3.5 h-3.5" />
+              <span>Buscar</span>
+            </button>
+
+            <button
+              v-if="canExport"
+              type="button"
+              @click="handleExportHistory"
+              :disabled="exporting"
+              class="inline-flex items-center gap-1.5 px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              <Download class="w-3.5 h-3.5" />
+              <span>{{ exporting ? 'Exportando...' : 'Exportar CSV' }}</span>
+            </button>
+          </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 text-xs">
+        <div
+          v-if="showAdvancedHistoryFilters"
+          class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-stone-100 text-xs"
+        >
           <div class="flex flex-wrap items-center gap-2">
+            <label class="inline-flex items-center gap-1.5 text-stone-600 font-medium">
+              <span>Desde:</span>
+              <input
+                v-model="historyFrom"
+                type="date"
+                class="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs"
+              />
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-stone-600 font-medium">
+              <span>Hasta:</span>
+              <input
+                v-model="historyTo"
+                type="date"
+                class="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs"
+              />
+            </label>
+
             <select
               v-model="historyCategory"
-              class="px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-xs text-stone-700"
+              class="px-3 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs text-stone-700"
             >
               <option value="">Todas las categorías</option>
               <option value="alimentos">Alimentos</option>
@@ -1583,21 +1700,21 @@ onMounted(() => {
               type="number"
               min="0"
               step="0.01"
-              placeholder="Monto Bs. mín."
-              class="w-28 px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-xs tabular-nums"
+              placeholder="Bs. mín."
+              class="w-24 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs tabular-nums"
             />
             <input
               v-model="historyMontoMax"
               type="number"
               min="0"
               step="0.01"
-              placeholder="Monto Bs. máx."
-              class="w-28 px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-xs tabular-nums"
+              placeholder="Bs. máx."
+              class="w-24 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs tabular-nums"
             />
 
             <select
               v-model="historySort"
-              class="px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 text-xs text-stone-700"
+              class="px-3 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs text-stone-700"
             >
               <option value="recientes">Más recientes</option>
               <option value="monto_desc">Mayor monto (Bs.)</option>
@@ -1606,34 +1723,14 @@ onMounted(() => {
             </select>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              @click="resetHistoryFilters"
-              :disabled="historyLoading"
-              class="px-4 py-2 text-xs font-semibold text-stone-600 bg-stone-100 hover:bg-stone-200 rounded-xl cursor-pointer whitespace-nowrap shrink-0"
-            >
-              Limpiar filtros
-            </button>
-            <button
-              type="submit"
-              :disabled="historyLoading"
-              class="inline-flex items-center gap-2 px-5 py-2 bg-[#289EAB] hover:bg-[#1E7B85] text-white text-xs sm:text-sm font-semibold rounded-xl disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Search class="w-4 h-4" />
-              <span>Aplicar filtros</span>
-            </button>
-            <button
-              v-if="canExport"
-              type="button"
-              @click="handleExportHistory"
-              :disabled="exporting"
-              class="inline-flex items-center gap-1.5 px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
-            >
-              <Download class="w-3.5 h-3.5" />
-              <span>{{ exporting ? 'Exportando...' : 'Exportar CSV' }}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            @click="resetHistoryFilters"
+            :disabled="historyLoading"
+            class="px-3.5 py-1.5 text-xs font-semibold text-stone-600 bg-stone-100 hover:bg-stone-200 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Limpiar filtros
+          </button>
         </div>
 
         <p v-if="historyRangeError" role="alert" class="text-xs font-medium text-rose-700">
@@ -1775,24 +1872,14 @@ onMounted(() => {
     <!-- TAB 3: NECESIDADES Y RECEPTORES (KIR-31) -->
     <!-- ================================================================ -->
     <section v-show="activeTab === 'necesidades'" class="space-y-6" aria-labelledby="donation-need-title">
-      <div class="relative bg-white border border-[#EB455F]/30 rounded-2xl p-6 sm:p-8 shadow-xs overflow-hidden">
-        <div class="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#EB455F] via-[#F58F38] to-[#289EAB]"></div>
-        <div class="flex items-start gap-4">
-          <div class="w-12 h-12 bg-[#FDECEF] text-[#EB455F] rounded-2xl flex items-center justify-center shrink-0">
-            <Heart class="w-6 h-6" />
-          </div>
-          <div>
-            <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#FDECEF] text-[#C9334B] text-xs font-semibold mb-2">
-              <Sparkles class="w-3.5 h-3.5 text-[#F58F38]" />
-              <span>Solidaridad & Apoyo</span>
-            </div>
-            <h2 id="donation-need-title" class="text-2xl font-extrabold text-stone-900">
-              Registrar necesidad y receptor de donación
-            </h2>
-            <p class="text-stone-600 text-sm mt-1.5 max-w-2xl">
-              Organizaciones y comunidades pueden registrar qué apoyo necesitan y quién recibirá la donación en una sola solicitud. El equipo Kirikú dará seguimiento y vinculará los aportes.
-            </p>
-          </div>
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h2 id="donation-need-title" class="text-2xl font-extrabold text-stone-900">
+            Solicitudes de apoyo y necesidades
+          </h2>
+          <p class="text-stone-600 text-sm mt-1 max-w-2xl">
+            Organizaciones o comunidades pueden solicitar apoyo económico o en especie para que Kirikú lo vincule con futuros donantes.
+          </p>
         </div>
       </div>
 
@@ -2036,26 +2123,39 @@ onMounted(() => {
               </div>
             </div>
 
-            <!-- Filters for needs list -->
+            <!-- Filters for needs list (compact by default) -->
             <form @submit.prevent="loadNeeds" class="space-y-2 pt-2 border-t border-stone-100 text-xs">
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <input
                   v-model="needsQuery"
                   type="text"
                   placeholder="Buscar necesidad o receptor..."
-                  class="px-3 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs"
+                  class="flex-1 min-w-36 px-3 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs"
                 />
                 <select
                   v-model="needsType"
                   @change="loadNeeds"
-                  class="px-3 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs"
+                  class="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs"
                 >
-                  <option value="">Todos los tipos</option>
-                  <option value="especie">En especie</option>
+                  <option value="">Todos</option>
+                  <option value="especie">Especie</option>
                   <option value="economica">Económica</option>
                 </select>
+                <button
+                  type="button"
+                  @click="showAdvancedNeedsFilters = !showAdvancedNeedsFilters"
+                  class="px-2.5 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  {{ showAdvancedNeedsFilters ? 'Menos' : 'Más' }}
+                </button>
+                <button
+                  type="submit"
+                  class="px-3 py-1.5 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Filtrar
+                </button>
               </div>
-              <div class="flex flex-wrap items-center gap-2">
+              <div v-if="showAdvancedNeedsFilters" class="flex flex-wrap items-center gap-2 pt-1">
                 <input
                   v-model="needsMontoMin"
                   type="number"
@@ -2082,12 +2182,6 @@ onMounted(() => {
                   <option value="monto_asc">Menor meta (Bs.)</option>
                   <option value="titulo_asc">Título (A-Z)</option>
                 </select>
-                <button
-                  type="submit"
-                  class="px-3 py-1.5 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  Filtrar
-                </button>
               </div>
               <p v-if="needsRangeError" role="alert" class="text-xs font-medium text-rose-700">
                 {{ needsRangeError }}
@@ -2181,10 +2275,10 @@ onMounted(() => {
     <!-- ================================================================ -->
     <div
       v-if="showCreateModal"
-      class="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      class="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
     >
-      <div class="bg-white rounded-2xl border border-stone-200 max-w-xl w-full p-6 sm:p-7 shadow-xl my-8 space-y-5">
-        <div class="flex items-start justify-between gap-4 pb-3 border-b border-stone-100">
+      <div class="bg-white rounded-2xl border border-stone-200 max-w-xl w-full shadow-xl flex flex-col max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] overflow-hidden">
+        <div class="shrink-0 flex items-start justify-between gap-4 px-5 sm:px-7 py-4 border-b border-stone-100">
           <div>
             <h2 class="text-lg font-bold text-stone-900">Registrar Nueva Donación</h2>
             <p class="text-xs text-stone-500 mt-0.5">
@@ -2192,6 +2286,7 @@ onMounted(() => {
             </p>
           </div>
           <button
+            type="button"
             @click="showCreateModal = false"
             class="p-1.5 text-stone-400 hover:text-stone-700 rounded-lg cursor-pointer"
           >
@@ -2199,174 +2294,185 @@ onMounted(() => {
           </button>
         </div>
 
-        <form @submit.prevent="submitCreateDonation" class="space-y-4">
-          <div v-if="store.donantes.length">
-            <label class="block text-xs font-semibold text-stone-700 mb-1">
-              Autocompletar desde donante registrado (opcional)
-            </label>
-            <select
-              v-model="selectedExistingDonanteId"
-              @change="handleSelectExistingDonante"
-              class="w-full px-3.5 py-2 text-sm bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+        <form @submit.prevent="submitCreateDonation" class="flex flex-col flex-1 min-h-0">
+          <div class="overflow-y-auto flex-1 px-5 sm:px-7 py-5 space-y-4">
+            <div
+              v-if="feedbackError"
+              role="alert"
+              class="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-3.5 py-2.5 text-xs flex items-center gap-2"
             >
-              <option value="">-- Nuevo donante --</option>
-              <option v-for="dn in store.donantes" :key="dn.id" :value="dn.id">
-                {{ dn.nombre }} ({{ donorTypeLabels[dn.tipo_donante] || dn.tipo_donante }})
-              </option>
-            </select>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div class="sm:col-span-2">
-              <label class="block text-xs font-semibold text-stone-700 mb-1">
-                Nombre o Razón Social del Donante *
-              </label>
-              <input
-                v-model="createForm.donante_nombre"
-                required
-                type="text"
-                placeholder="Ej. Fundación Solidaridad / Juan Pérez"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
+              <AlertCircle class="w-4 h-4 shrink-0" />
+              <span>{{ feedbackError }}</span>
             </div>
 
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">Tipo de Donante</label>
+            <div v-if="store.donantes.length">
+              <label class="block text-xs font-semibold text-stone-700 mb-1">
+                Autocompletar desde donante registrado (opcional)
+              </label>
               <select
-                v-model="createForm.donante_tipo"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                v-model="selectedExistingDonanteId"
+                @change="handleSelectExistingDonante"
+                class="w-full px-3.5 py-2 text-sm bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
               >
-                <option value="persona">Persona natural</option>
-                <option value="empresa">Empresa privada</option>
-                <option value="organizacion">Organización aliada</option>
-                <option value="anonimo">Anónimo</option>
+                <option value="">-- Nuevo donante --</option>
+                <option v-for="dn in store.donantes" :key="dn.id" :value="dn.id">
+                  {{ dn.nombre }} ({{ donorTypeLabels[dn.tipo_donante] || dn.tipo_donante }})
+                </option>
               </select>
             </div>
 
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">CI / NIT</label>
-              <input
-                v-model="createForm.donante_documento"
-                type="text"
-                placeholder="Ej. 8472910"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
-            </div>
-
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">Correo electrónico</label>
-              <input
-                v-model="createForm.donante_email"
-                type="email"
-                placeholder="donante@correo.com"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
-            </div>
-
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">Teléfono</label>
-              <input
-                v-model="createForm.donante_telefono"
-                type="text"
-                placeholder="+591 7..."
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
-            </div>
-          </div>
-
-          <div class="pt-2 border-t border-stone-100 space-y-3.5">
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1.5">Tipo de Donación *</label>
-              <div class="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  @click="createForm.tipo_donacion = 'economica'"
-                  :class="[
-                    'px-4 py-2.5 text-xs font-semibold rounded-xl border transition-colors cursor-pointer',
-                    createForm.tipo_donacion === 'economica'
-                      ? 'bg-[#E8F6F8] border-[#289EAB] text-[#1E7B85]'
-                      : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50',
-                  ]"
-                >
-                  Económica (Bs.)
-                </button>
-                <button
-                  type="button"
-                  @click="createForm.tipo_donacion = 'especie'"
-                  :class="[
-                    'px-4 py-2.5 text-xs font-semibold rounded-xl border transition-colors cursor-pointer',
-                    createForm.tipo_donacion === 'especie'
-                      ? 'bg-[#FEF4EC] border-[#F58F38] text-[#B85E12]'
-                      : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50',
-                  ]"
-                >
-                  En Especie (Bienes)
-                </button>
-              </div>
-            </div>
-
-            <div v-if="createForm.tipo_donacion === 'economica'">
-              <label class="block text-xs font-semibold text-stone-700 mb-1">Monto en Bolivianos (Bs.) *</label>
-              <input
-                v-model="createForm.monto_bob"
-                required
-                min="1"
-                step="0.01"
-                type="number"
-                placeholder="Ej. 2500.00"
-                class="w-full px-3.5 py-2 text-sm font-mono border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
-            </div>
-
-            <div v-else>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">
-                Descripción de Bienes en Especie *
-              </label>
-              <textarea
-                v-model="createForm.descripcion_especie"
-                required
-                rows="2"
-                placeholder="Ej. 40 mochilas escolares y 120 cuadernos"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              ></textarea>
-            </div>
-
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
+              <div class="sm:col-span-2">
                 <label class="block text-xs font-semibold text-stone-700 mb-1">
-                  Proyecto Destino (Opcional)
+                  Nombre o Razón Social del Donante *
                 </label>
+                <input
+                  v-model="createForm.donante_nombre"
+                  required
+                  type="text"
+                  placeholder="Ej. Fundación Solidaridad / Juan Pérez"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Tipo de Donante</label>
                 <select
-                  v-model="createForm.proyecto_destino_id"
+                  v-model="createForm.donante_tipo"
                   class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
                 >
-                  <option value="">Fondo general / Por asignar</option>
-                  <option v-for="p in proyectos" :key="p.id" :value="p.id">
-                    {{ p.titulo }}
-                  </option>
+                  <option value="persona">Persona natural</option>
+                  <option value="empresa">Empresa privada</option>
+                  <option value="organizacion">Organización aliada</option>
+                  <option value="anonimo">Anónimo</option>
                 </select>
               </div>
 
               <div>
-                <label class="block text-xs font-semibold text-stone-700 mb-1">
-                  Recibido en Kirikú por *
-                </label>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">CI / NIT</label>
                 <input
-                  v-model="createForm.recibido_por"
-                  required
+                  v-model="createForm.donante_documento"
                   type="text"
-                  placeholder="Nombre del encargado"
+                  placeholder="Ej. 8472910"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Correo electrónico</label>
+                <input
+                  v-model="createForm.donante_email"
+                  type="email"
+                  placeholder="donante@correo.com"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Teléfono</label>
+                <input
+                  v-model="createForm.donante_telefono"
+                  type="text"
+                  placeholder="+591 7..."
                   class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
                 />
               </div>
             </div>
+
+            <div class="pt-2 border-t border-stone-100 space-y-3.5">
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1.5">Tipo de Donación *</label>
+                <div class="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    @click="createForm.tipo_donacion = 'economica'"
+                    :class="[
+                      'px-4 py-2.5 text-xs font-semibold rounded-xl border transition-colors cursor-pointer',
+                      createForm.tipo_donacion === 'economica'
+                        ? 'bg-[#E8F6F8] border-[#289EAB] text-[#1E7B85]'
+                        : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50',
+                    ]"
+                  >
+                    Económica (Bs.)
+                  </button>
+                  <button
+                    type="button"
+                    @click="createForm.tipo_donacion = 'especie'"
+                    :class="[
+                      'px-4 py-2.5 text-xs font-semibold rounded-xl border transition-colors cursor-pointer',
+                      createForm.tipo_donacion === 'especie'
+                        ? 'bg-[#FEF4EC] border-[#F58F38] text-[#B85E12]'
+                        : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50',
+                    ]"
+                  >
+                    En Especie (Bienes)
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="createForm.tipo_donacion === 'economica'">
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Monto en Bolivianos (Bs.) *</label>
+                <input
+                  v-model="createForm.monto_bob"
+                  required
+                  min="1"
+                  step="0.01"
+                  type="number"
+                  placeholder="Ej. 2500.00"
+                  class="w-full px-3.5 py-2 text-sm font-mono border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                />
+              </div>
+
+              <div v-else>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">
+                  Descripción de Bienes en Especie *
+                </label>
+                <textarea
+                  v-model="createForm.descripcion_especie"
+                  required
+                  rows="2"
+                  placeholder="Ej. 40 mochilas escolares y 120 cuadernos"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                ></textarea>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label class="block text-xs font-semibold text-stone-700 mb-1">
+                    Proyecto Destino (Opcional)
+                  </label>
+                  <select
+                    v-model="createForm.proyecto_destino_id"
+                    class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                  >
+                    <option value="">Fondo general / Por asignar</option>
+                    <option v-for="p in proyectos" :key="p.id" :value="p.id">
+                      {{ p.titulo }}
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-stone-700 mb-1">
+                    Recibido en Kirikú por *
+                  </label>
+                  <input
+                    v-model="createForm.recibido_por"
+                    required
+                    type="text"
+                    placeholder="Nombre del encargado"
+                    class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-stone-100">
+          <div class="shrink-0 flex items-center justify-end gap-2.5 px-5 sm:px-7 py-4 border-t border-stone-100 bg-stone-50/70">
             <button
               type="button"
               @click="showCreateModal = false"
-              class="px-4 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-100 rounded-xl cursor-pointer"
+              class="px-4 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-200/60 rounded-xl cursor-pointer"
             >
               Cancelar
             </button>
@@ -2387,10 +2493,10 @@ onMounted(() => {
     <!-- ================================================================ -->
     <div
       v-if="showDeliveryModal && selectedDonationForDelivery"
-      class="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      class="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
     >
-      <div class="bg-white rounded-2xl border border-stone-200 max-w-2xl w-full p-6 sm:p-7 shadow-xl my-8 space-y-5">
-        <div class="flex items-start justify-between gap-4 pb-3 border-b border-stone-100">
+      <div class="bg-white rounded-2xl border border-stone-200 max-w-2xl w-full shadow-xl flex flex-col max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] overflow-hidden">
+        <div class="shrink-0 flex items-start justify-between gap-4 px-5 sm:px-7 py-4 border-b border-stone-100">
           <div>
             <h2 class="text-lg font-bold text-stone-900">
               Registrar Entrega y Vínculo con Receptor
@@ -2401,6 +2507,7 @@ onMounted(() => {
             </p>
           </div>
           <button
+            type="button"
             @click="showDeliveryModal = false"
             class="p-1.5 text-stone-400 hover:text-stone-700 rounded-lg cursor-pointer"
           >
@@ -2408,226 +2515,237 @@ onMounted(() => {
           </button>
         </div>
 
-        <form @submit.prevent="submitRegisterDelivery" class="space-y-4">
-          <div class="flex items-center gap-2 p-1 bg-stone-100 rounded-xl w-fit">
-            <button
-              type="button"
-              @click="recipientMode = 'nuevo'"
-              :class="[
-                'px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer',
-                recipientMode === 'nuevo' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600',
-              ]"
+        <form @submit.prevent="submitRegisterDelivery" class="flex flex-col flex-1 min-h-0">
+          <div class="overflow-y-auto flex-1 px-5 sm:px-7 py-5 space-y-4">
+            <div
+              v-if="feedbackError"
+              role="alert"
+              class="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-3.5 py-2.5 text-xs flex items-center gap-2"
             >
-              Registrar nuevo receptor
-            </button>
-            <button
-              type="button"
-              :disabled="!store.receptores.length"
-              @click="recipientMode = 'existente'"
-              :class="[
-                'px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-50',
-                recipientMode === 'existente' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600',
-              ]"
-            >
-              Seleccionar receptor existente ({{ store.receptores.length }})
-            </button>
-          </div>
+              <AlertCircle class="w-4 h-4 shrink-0" />
+              <span>{{ feedbackError }}</span>
+            </div>
 
-          <div v-if="recipientMode === 'existente'" class="space-y-3">
-            <label class="block text-xs font-semibold text-stone-700">Receptor Beneficiario *</label>
-            <select
-              v-model="deliveryForm.receptor_id"
-              required
-              class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-            >
-              <option value="">Selecciona un receptor registrado</option>
-              <option v-for="r in store.receptores" :key="r.id" :value="r.id">
-                {{ r.nombre }} — {{ recipientTypeLabels[r.tipo_receptor] || r.tipo_receptor }}
-                {{ r.ubicacion ? `(${r.ubicacion})` : '' }}
-              </option>
-            </select>
-          </div>
+            <div class="flex items-center gap-2 p-1 bg-stone-100 rounded-xl w-fit">
+              <button
+                type="button"
+                @click="recipientMode = 'nuevo'"
+                :class="[
+                  'px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer',
+                  recipientMode === 'nuevo' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600',
+                ]"
+              >
+                Registrar nuevo receptor
+              </button>
+              <button
+                type="button"
+                :disabled="!store.receptores.length"
+                @click="recipientMode = 'existente'"
+                :class="[
+                  'px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-50',
+                  recipientMode === 'existente' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-600',
+                ]"
+              >
+                Seleccionar receptor existente ({{ store.receptores.length }})
+              </button>
+            </div>
 
-          <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div class="sm:col-span-2">
-              <label class="block text-xs font-semibold text-stone-700 mb-1">
-                Nombre del Receptor o Beneficiario Final *
-              </label>
-              <input
-                v-model="deliveryForm.receptor_nombre"
+            <div v-if="recipientMode === 'existente'" class="space-y-3">
+              <label class="block text-xs font-semibold text-stone-700">Receptor Beneficiario *</label>
+              <select
+                v-model="deliveryForm.receptor_id"
                 required
-                type="text"
-                placeholder="Ej. Unidad Educativa Villa Adela / Comunidad San Pedro"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
-            </div>
-
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">Tipo de Receptor *</label>
-              <select
-                v-model="deliveryForm.receptor_tipo"
                 class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
               >
-                <option value="comunidad">Comunidad beneficiaria</option>
-                <option value="proyecto">Proyecto comunitario</option>
-                <option value="organizacion">Organización receptora</option>
-                <option value="persona">Beneficiario individual</option>
-              </select>
-            </div>
-
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">Ubicación de Entrega</label>
-              <input
-                v-model="deliveryForm.receptor_ubicacion"
-                type="text"
-                placeholder="Ej. El Alto, Distrito 3"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
-            </div>
-
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">CI / Documento Receptor</label>
-              <input
-                v-model="deliveryForm.receptor_documento"
-                type="text"
-                placeholder="Opcional"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
-            </div>
-
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">Teléfono Receptor</label>
-              <input
-                v-model="deliveryForm.receptor_telefono"
-                type="text"
-                placeholder="Opcional"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-stone-100">
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">
-                Vincular a Proyecto (Opcional)
-              </label>
-              <select
-                v-model="deliveryForm.proyecto_id"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              >
-                <option value="">Sin proyecto específico</option>
-                <option v-for="p in proyectos" :key="p.id" :value="p.id">
-                  {{ p.titulo }}
+                <option value="">Selecciona un receptor registrado</option>
+                <option v-for="r in store.receptores" :key="r.id" :value="r.id">
+                  {{ r.nombre }} — {{ recipientTypeLabels[r.tipo_receptor] || r.tipo_receptor }}
+                  {{ r.ubicacion ? `(${r.ubicacion})` : '' }}
                 </option>
               </select>
             </div>
 
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">
-                Vincular a Organización (Opcional)
-              </label>
-              <select
-                v-model="deliveryForm.organizacion_id"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              >
-                <option value="">Sin organización específica</option>
-                <option v-for="o in organizaciones" :key="o.id" :value="o.id">
-                  {{ o.nombre }}
-                </option>
-              </select>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-stone-100">
-            <div v-if="selectedDonationForDelivery.tipo_donacion === 'economica'">
-              <div class="flex items-center justify-between mb-1">
-                <label class="text-xs font-semibold text-stone-700">Monto Entregado (Bs.) *</label>
-                <button
-                  type="button"
-                  @click="fillRemainingBalance"
-                  class="text-xs font-semibold text-[#1E7B85] hover:underline cursor-pointer"
-                >
-                  Saldo: {{ formatCurrency(selectedDonationForDelivery.saldo_disponible_bob ?? selectedDonationForDelivery.monto_bob) }} Bs.
-                </button>
+            <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-semibold text-stone-700 mb-1">
+                  Nombre del Receptor o Beneficiario Final *
+                </label>
+                <input
+                  v-model="deliveryForm.receptor_nombre"
+                  required
+                  type="text"
+                  placeholder="Ej. Unidad Educativa Villa Adela / Comunidad San Pedro"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                />
               </div>
-              <input
-                v-model="deliveryForm.monto_entregado_bob"
-                required
-                min="0.01"
-                step="0.01"
-                type="number"
-                class="w-full px-3.5 py-2 text-sm font-mono border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
+
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Tipo de Receptor *</label>
+                <select
+                  v-model="deliveryForm.receptor_tipo"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                >
+                  <option value="comunidad">Comunidad beneficiaria</option>
+                  <option value="proyecto">Proyecto comunitario</option>
+                  <option value="organizacion">Organización receptora</option>
+                  <option value="persona">Beneficiario individual</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Ubicación de Entrega</label>
+                <input
+                  v-model="deliveryForm.receptor_ubicacion"
+                  type="text"
+                  placeholder="Ej. El Alto, Distrito 3"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">CI / Documento Receptor</label>
+                <input
+                  v-model="deliveryForm.receptor_documento"
+                  type="text"
+                  placeholder="Opcional"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Teléfono Receptor</label>
+                <input
+                  v-model="deliveryForm.receptor_telefono"
+                  type="text"
+                  placeholder="Opcional"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                />
+              </div>
             </div>
 
-            <div v-else class="sm:col-span-2">
-              <label class="block text-xs font-semibold text-stone-700 mb-1">
-                Detalle de Bienes Entregados *
-              </label>
-              <input
-                v-model="deliveryForm.detalle_bienes_entregados"
-                required
-                type="text"
-                placeholder="Ej. 20 cajas entregadas en buen estado"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-stone-100">
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">
+                  Vincular a Proyecto (Opcional)
+                </label>
+                <select
+                  v-model="deliveryForm.proyecto_id"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                >
+                  <option value="">Sin proyecto específico</option>
+                  <option v-for="p in proyectos" :key="p.id" :value="p.id">
+                    {{ p.titulo }}
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">
+                  Vincular a Organización (Opcional)
+                </label>
+                <select
+                  v-model="deliveryForm.organizacion_id"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                >
+                  <option value="">Sin organización específica</option>
+                  <option v-for="o in organizaciones" :key="o.id" :value="o.id">
+                    {{ o.nombre }}
+                  </option>
+                </select>
+              </div>
             </div>
 
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">Estado de la Entrega *</label>
-              <select
-                v-model="deliveryForm.estado"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              >
-                <option value="programada">Programada</option>
-                <option value="en_camino">En camino</option>
-                <option value="entregada">Entregada</option>
-                <option value="verificada">Verificada</option>
-              </select>
-            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-stone-100">
+              <div v-if="selectedDonationForDelivery.tipo_donacion === 'economica'">
+                <div class="flex items-center justify-between mb-1">
+                  <label class="text-xs font-semibold text-stone-700">Monto Entregado (Bs.) *</label>
+                  <button
+                    type="button"
+                    @click="fillRemainingBalance"
+                    class="text-xs font-semibold text-[#1E7B85] hover:underline cursor-pointer"
+                  >
+                    Saldo: {{ formatCurrency(selectedDonationForDelivery.saldo_disponible_bob ?? selectedDonationForDelivery.monto_bob) }} Bs.
+                  </button>
+                </div>
+                <input
+                  v-model="deliveryForm.monto_entregado_bob"
+                  required
+                  min="0.01"
+                  step="0.01"
+                  type="number"
+                  class="w-full px-3.5 py-2 text-sm font-mono border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                />
+              </div>
 
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">
-                Responsable de Entrega (Kirikú) *
-              </label>
-              <input
-                v-model="deliveryForm.responsable_entrega"
-                required
-                type="text"
-                placeholder="Ej. Coordinador de Logística"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
-            </div>
+              <div v-else class="sm:col-span-2">
+                <label class="block text-xs font-semibold text-stone-700 mb-1">
+                  Detalle de Bienes Entregados *
+                </label>
+                <input
+                  v-model="deliveryForm.detalle_bienes_entregados"
+                  required
+                  type="text"
+                  placeholder="Ej. 20 cajas entregadas en buen estado"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                />
+              </div>
 
-            <div>
-              <label class="block text-xs font-semibold text-stone-700 mb-1">
-                Recibido en Destino por *
-              </label>
-              <input
-                v-model="deliveryForm.recibido_por_receptor"
-                required
-                type="text"
-                placeholder="Nombre y cargo de quien recibe"
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              />
-            </div>
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Estado de la Entrega *</label>
+                <select
+                  v-model="deliveryForm.estado"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                >
+                  <option value="programada">Programada</option>
+                  <option value="en_camino">En camino</option>
+                  <option value="entregada">Entregada</option>
+                  <option value="verificada">Verificada</option>
+                </select>
+              </div>
 
-            <div class="sm:col-span-2">
-              <label class="block text-xs font-semibold text-stone-700 mb-1">Observaciones / Acta</label>
-              <textarea
-                v-model="deliveryForm.observaciones"
-                rows="2"
-                placeholder="Notas de conformidad, número de acta o detalle logístico..."
-                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-              ></textarea>
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">
+                  Responsable de Entrega (Kirikú) *
+                </label>
+                <input
+                  v-model="deliveryForm.responsable_entrega"
+                  required
+                  type="text"
+                  placeholder="Ej. Coordinador de Logística"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-stone-700 mb-1">
+                  Recibido en Destino por *
+                </label>
+                <input
+                  v-model="deliveryForm.recibido_por_receptor"
+                  required
+                  type="text"
+                  placeholder="Nombre y cargo de quien recibe"
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                />
+              </div>
+
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-semibold text-stone-700 mb-1">Observaciones / Acta</label>
+                <textarea
+                  v-model="deliveryForm.observaciones"
+                  rows="2"
+                  placeholder="Notas de conformidad, número de acta o detalle logístico..."
+                  class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+                ></textarea>
+              </div>
             </div>
           </div>
 
-          <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-stone-100">
+          <div class="shrink-0 flex items-center justify-end gap-2.5 px-5 sm:px-7 py-4 border-t border-stone-100 bg-stone-50/70">
             <button
               type="button"
               @click="showDeliveryModal = false"
-              class="px-4 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-100 rounded-xl cursor-pointer"
+              class="px-4 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-200/60 rounded-xl cursor-pointer"
             >
               Cancelar
             </button>
@@ -2648,10 +2766,10 @@ onMounted(() => {
     <!-- ================================================================ -->
     <div
       v-if="showTraceModal && store.activeTraceability"
-      class="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      class="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
     >
-      <div class="bg-white rounded-2xl border border-stone-200 max-w-3xl w-full p-6 sm:p-8 shadow-xl my-8 space-y-6">
-        <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-100">
+      <div class="bg-white rounded-2xl border border-stone-200 max-w-3xl w-full shadow-xl flex flex-col max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] overflow-hidden">
+        <div class="shrink-0 flex items-start justify-between gap-4 px-5 sm:px-8 py-4 border-b border-stone-100">
           <div>
             <div class="text-xs font-mono font-bold text-[#1E7B85]">
               {{ store.activeTraceability.resumen.codigo_donacion }}
@@ -2661,6 +2779,7 @@ onMounted(() => {
             </h2>
           </div>
           <button
+            type="button"
             @click="showTraceModal = false"
             class="p-1.5 text-stone-400 hover:text-stone-700 rounded-lg cursor-pointer"
           >
@@ -2668,183 +2787,185 @@ onMounted(() => {
           </button>
         </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div class="bg-stone-50 border border-stone-200 rounded-xl p-3">
-            <div class="text-xs text-stone-500">Estado Actual</div>
-            <div class="text-sm font-bold text-stone-900 mt-0.5">
-              {{ donationStatusMeta[store.activeTraceability.resumen.estado_entrega]?.label }}
-            </div>
-          </div>
-          <div class="bg-stone-50 border border-stone-200 rounded-xl p-3">
-            <div class="text-xs text-stone-500">Entregas</div>
-            <div class="text-sm font-bold text-stone-900 font-mono tabular-nums mt-0.5">
-              {{ store.activeTraceability.resumen.total_entregas }} registradas
-            </div>
-          </div>
-          <div class="bg-stone-50 border border-stone-200 rounded-xl p-3">
-            <div class="text-xs text-stone-500">Receptores</div>
-            <div class="text-sm font-bold text-stone-900 font-mono tabular-nums mt-0.5">
-              {{ store.activeTraceability.resumen.receptores_vinculados }} vinculados
-            </div>
-          </div>
-          <div class="bg-stone-50 border border-stone-200 rounded-xl p-3">
-            <div class="text-xs text-stone-500">
-              {{ store.activeTraceability.donacion.tipo_donacion === 'economica' ? 'Saldo Disponible' : 'Tipo' }}
-            </div>
-            <div class="text-sm font-bold text-stone-900 font-mono tabular-nums mt-0.5">
-              {{
-                store.activeTraceability.donacion.tipo_donacion === 'economica'
-                  ? `${formatCurrency(store.activeTraceability.resumen.saldo_disponible_bob)} Bs.`
-                  : 'En especie'
-              }}
-            </div>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div class="border border-stone-200 rounded-xl p-4 space-y-1.5">
-            <div class="text-xs font-semibold text-[#1E7B85]">Paso 1 · Origen (Donante)</div>
-            <div class="text-base font-bold text-stone-900">
-              {{ store.activeTraceability.donante.nombre }}
-            </div>
-            <div class="text-xs text-stone-600 space-y-0.5">
-              <div>Tipo: {{ donorTypeLabels[store.activeTraceability.donante.tipo_donante] || store.activeTraceability.donante.tipo_donante }}</div>
-              <div v-if="store.activeTraceability.donante.documento_identidad">
-                CI / NIT: <span class="font-mono">{{ store.activeTraceability.donante.documento_identidad }}</span>
-              </div>
-              <div v-if="store.activeTraceability.donante.email">
-                Correo: {{ store.activeTraceability.donante.email }}
-              </div>
-              <div v-if="store.activeTraceability.donante.telefono">
-                Teléfono: {{ store.activeTraceability.donante.telefono }}
+        <div class="overflow-y-auto flex-1 px-5 sm:px-8 py-5 space-y-6">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="bg-stone-50 border border-stone-200 rounded-xl p-3">
+              <div class="text-xs text-stone-500">Estado Actual</div>
+              <div class="text-sm font-bold text-stone-900 mt-0.5">
+                {{ donationStatusMeta[store.activeTraceability.resumen.estado_entrega]?.label }}
               </div>
             </div>
-          </div>
-
-          <div class="border border-stone-200 rounded-xl p-4 space-y-1.5">
-            <div class="text-xs font-semibold text-[#EB455F]">Paso 2 · Recepción en Custodia</div>
-            <div class="text-base font-bold text-stone-900 font-mono tabular-nums">
-              {{
-                store.activeTraceability.donacion.tipo_donacion === 'economica'
-                  ? `${formatCurrency(store.activeTraceability.donacion.monto_bob)} Bs.`
-                  : store.activeTraceability.donacion.descripcion_especie
-              }}
+            <div class="bg-stone-50 border border-stone-200 rounded-xl p-3">
+              <div class="text-xs text-stone-500">Entregas</div>
+              <div class="text-sm font-bold text-stone-900 font-mono tabular-nums mt-0.5">
+                {{ store.activeTraceability.resumen.total_entregas }} registradas
+              </div>
             </div>
-            <div class="text-xs text-stone-600 space-y-0.5">
-              <div>
+            <div class="bg-stone-50 border border-stone-200 rounded-xl p-3">
+              <div class="text-xs text-stone-500">Receptores</div>
+              <div class="text-sm font-bold text-stone-900 font-mono tabular-nums mt-0.5">
+                {{ store.activeTraceability.resumen.receptores_vinculados }} vinculados
+              </div>
+            </div>
+            <div class="bg-stone-50 border border-stone-200 rounded-xl p-3">
+              <div class="text-xs text-stone-500">
+                {{ store.activeTraceability.donacion.tipo_donacion === 'economica' ? 'Saldo Disponible' : 'Tipo' }}
+              </div>
+              <div class="text-sm font-bold text-stone-900 font-mono tabular-nums mt-0.5">
                 {{
-                  store.activeTraceability.donacion.recibido_por
-                    ? `Recibido por: ${store.activeTraceability.donacion.recibido_por}`
-                    : `Estado: Ofrecida (${formatModalityLabel(store.activeTraceability.donacion.modalidad_entrega)})`
+                  store.activeTraceability.donacion.tipo_donacion === 'economica'
+                    ? `${formatCurrency(store.activeTraceability.resumen.saldo_disponible_bob)} Bs.`
+                    : 'En especie'
                 }}
               </div>
-              <div>Fecha: {{ formatDate(store.activeTraceability.donacion.fecha_recepcion) }}</div>
-              <div v-if="store.activeTraceability.proyecto_destino">
-                Proyecto sugerido: {{ store.activeTraceability.proyecto_destino.titulo }}
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="border border-stone-200 rounded-xl p-4 space-y-1.5">
+              <div class="text-xs font-semibold text-[#1E7B85]">Paso 1 · Origen (Donante)</div>
+              <div class="text-base font-bold text-stone-900">
+                {{ store.activeTraceability.donante.nombre }}
+              </div>
+              <div class="text-xs text-stone-600 space-y-0.5">
+                <div>Tipo: {{ donorTypeLabels[store.activeTraceability.donante.tipo_donante] || store.activeTraceability.donante.tipo_donante }}</div>
+                <div v-if="store.activeTraceability.donante.documento_identidad">
+                  CI / NIT: <span class="font-mono">{{ store.activeTraceability.donante.documento_identidad }}</span>
+                </div>
+                <div v-if="store.activeTraceability.donante.email">
+                  Correo: {{ store.activeTraceability.donante.email }}
+                </div>
+                <div v-if="store.activeTraceability.donante.telefono">
+                  Teléfono: {{ store.activeTraceability.donante.telefono }}
+                </div>
+              </div>
+            </div>
+
+            <div class="border border-stone-200 rounded-xl p-4 space-y-1.5">
+              <div class="text-xs font-semibold text-[#EB455F]">Paso 2 · Recepción en Custodia</div>
+              <div class="text-base font-bold text-stone-900 font-mono tabular-nums">
+                {{
+                  store.activeTraceability.donacion.tipo_donacion === 'economica'
+                    ? `${formatCurrency(store.activeTraceability.donacion.monto_bob)} Bs.`
+                    : store.activeTraceability.donacion.descripcion_especie
+                }}
+              </div>
+              <div class="text-xs text-stone-600 space-y-0.5">
+                <div>
+                  {{
+                    store.activeTraceability.donacion.recibido_por
+                      ? `Recibido por: ${store.activeTraceability.donacion.recibido_por}`
+                      : `Estado: Ofrecida (${formatModalityLabel(store.activeTraceability.donacion.modalidad_entrega)})`
+                  }}
+                </div>
+                <div>Fecha: {{ formatDate(store.activeTraceability.donacion.fecha_recepcion) }}</div>
+                <div v-if="store.activeTraceability.proyecto_destino">
+                  Proyecto sugerido: {{ store.activeTraceability.proyecto_destino.titulo }}
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <div class="space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-bold text-stone-900">
-              Paso 3 · Entregas y Receptores Vinculados ({{ store.activeTraceability.entregas.length }})
-            </h3>
-            <button
-              v-if="canRegisterNewDelivery(store.activeTraceability.donacion)"
-              @click="showTraceModal = false; openDeliveryModal(store.activeTraceability.donacion)"
-              class="px-3.5 py-1.5 bg-[#289EAB] hover:bg-[#1E7B85] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus class="w-3.5 h-3.5" />
-              <span>Nueva entrega</span>
-            </button>
-          </div>
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-stone-900">
+                Paso 3 · Entregas y Receptores Vinculados ({{ store.activeTraceability.entregas.length }})
+              </h3>
+              <button
+                v-if="canRegisterNewDelivery(store.activeTraceability.donacion)"
+                @click="showTraceModal = false; openDeliveryModal(store.activeTraceability.donacion)"
+                class="px-3.5 py-1.5 bg-[#289EAB] hover:bg-[#1E7B85] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus class="w-3.5 h-3.5" />
+                <span>Nueva entrega</span>
+              </button>
+            </div>
 
-          <div
-            v-if="!store.activeTraceability.entregas.length"
-            class="border border-dashed border-stone-300 rounded-xl p-6 text-center text-sm text-stone-500"
-          >
-            Esta donación aún no tiene entregas vinculadas a un receptor.
-          </div>
-
-          <div v-else class="space-y-3">
             <div
-              v-for="e in store.activeTraceability.entregas"
-              :key="e.id"
-              class="border border-stone-200 rounded-xl p-4 space-y-2.5"
+              v-if="!store.activeTraceability.entregas.length"
+              class="border border-dashed border-stone-300 rounded-xl p-6 text-center text-sm text-stone-500"
             >
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-2 text-xs text-stone-500">
-                  <span class="font-mono font-bold text-stone-900">{{ e.codigo_entrega }}</span>
-                  <span aria-hidden="true">·</span>
-                  <span class="font-mono tabular-nums">{{ formatDate(e.fecha_entrega) }}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{{ recipientTypeLabels[e.receptor?.tipo_receptor || ''] || 'Receptor' }}</span>
-                </div>
-                <span
-                  :class="[
-                    'px-2.5 py-0.5 rounded-md text-xs font-semibold',
-                    deliveryStateMeta[e.estado]?.bgClass,
-                    deliveryStateMeta[e.estado]?.textClass,
-                  ]"
-                >
-                  {{ deliveryStateMeta[e.estado]?.label }}
-                </span>
-              </div>
+              Esta donación aún no tiene entregas vinculadas a un receptor.
+            </div>
 
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <div class="text-sm font-bold text-stone-900 flex items-center gap-1.5">
-                    <MapPin class="w-3.5 h-3.5 text-[#289EAB] shrink-0" />
-                    <span>{{ e.receptor?.nombre }}</span>
+            <div v-else class="space-y-3">
+              <div
+                v-for="e in store.activeTraceability.entregas"
+                :key="e.id"
+                class="border border-stone-200 rounded-xl p-4 space-y-2.5"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2 text-xs text-stone-500">
+                    <span class="font-mono font-bold text-stone-900">{{ e.codigo_entrega }}</span>
+                    <span aria-hidden="true">·</span>
+                    <span class="font-mono tabular-nums">{{ formatDate(e.fecha_entrega) }}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{{ recipientTypeLabels[e.receptor?.tipo_receptor || ''] || 'Receptor' }}</span>
                   </div>
-                  <div class="text-xs text-stone-600 mt-0.5">
-                    Entregó: <span class="font-medium">{{ e.responsable_entrega }}</span>
-                    · Recibió: <span class="font-medium">{{ e.recibido_por_receptor }}</span>
-                    <template v-if="e.proyecto_titulo"> · Proyecto: {{ e.proyecto_titulo }}</template>
+                  <span
+                    :class="[
+                      'px-2.5 py-0.5 rounded-md text-xs font-semibold',
+                      deliveryStateMeta[e.estado]?.bgClass,
+                      deliveryStateMeta[e.estado]?.textClass,
+                    ]"
+                  >
+                    {{ deliveryStateMeta[e.estado]?.label }}
+                  </span>
+                </div>
+
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div class="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                      <MapPin class="w-3.5 h-3.5 text-[#289EAB] shrink-0" />
+                      <span>{{ e.receptor?.nombre }}</span>
+                    </div>
+                    <div class="text-xs text-stone-600 mt-0.5">
+                      Entregó: <span class="font-medium">{{ e.responsable_entrega }}</span>
+                      · Recibió: <span class="font-medium">{{ e.recibido_por_receptor }}</span>
+                      <template v-if="e.proyecto_titulo"> · Proyecto: {{ e.proyecto_titulo }}</template>
+                    </div>
+                  </div>
+
+                  <div class="text-sm font-bold text-stone-900 font-mono tabular-nums shrink-0">
+                    {{
+                      e.monto_entregado_bob
+                        ? `${formatCurrency(e.monto_entregado_bob)} Bs.`
+                        : e.detalle_bienes_entregados
+                    }}
                   </div>
                 </div>
 
-                <div class="text-sm font-bold text-stone-900 font-mono tabular-nums shrink-0">
-                  {{
-                    e.monto_entregado_bob
-                      ? `${formatCurrency(e.monto_entregado_bob)} Bs.`
-                      : e.detalle_bienes_entregados
-                  }}
+                <p v-if="e.observaciones" class="text-xs text-stone-500 bg-stone-50 rounded-lg px-3 py-2">
+                  {{ e.observaciones }}
+                </p>
+
+                <div v-if="e.estado !== 'verificada'" class="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    v-if="e.estado === 'programada'"
+                    @click="advanceDeliveryState(e.id, e.donacion_id, 'en_camino')"
+                    :disabled="store.submitting"
+                    class="px-3 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                  >
+                    Marcar en camino
+                  </button>
+                  <button
+                    v-if="e.estado === 'programada' || e.estado === 'en_camino'"
+                    @click="advanceDeliveryState(e.id, e.donacion_id, 'entregada')"
+                    :disabled="store.submitting"
+                    class="px-3 py-1 bg-[#E8F6F8] hover:bg-[#d4eef2] text-[#1E7B85] text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                  >
+                    Confirmar entrega
+                  </button>
+                  <button
+                    v-if="e.estado === 'entregada'"
+                    @click="advanceDeliveryState(e.id, e.donacion_id, 'verificada')"
+                    :disabled="store.submitting"
+                    class="px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold rounded-lg inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <ShieldCheck class="w-3.5 h-3.5" />
+                    <span>Verificar entrega</span>
+                  </button>
                 </div>
-              </div>
-
-              <p v-if="e.observaciones" class="text-xs text-stone-500 bg-stone-50 rounded-lg px-3 py-2">
-                {{ e.observaciones }}
-              </p>
-
-              <div v-if="e.estado !== 'verificada'" class="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  v-if="e.estado === 'programada'"
-                  @click="advanceDeliveryState(e.id, e.donacion_id, 'en_camino')"
-                  :disabled="store.submitting"
-                  class="px-3 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-                >
-                  Marcar en camino
-                </button>
-                <button
-                  v-if="e.estado === 'programada' || e.estado === 'en_camino'"
-                  @click="advanceDeliveryState(e.id, e.donacion_id, 'entregada')"
-                  :disabled="store.submitting"
-                  class="px-3 py-1 bg-[#E8F6F8] hover:bg-[#d4eef2] text-[#1E7B85] text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-                >
-                  Confirmar entrega
-                </button>
-                <button
-                  v-if="e.estado === 'entregada'"
-                  @click="advanceDeliveryState(e.id, e.donacion_id, 'verificada')"
-                  :disabled="store.submitting"
-                  class="px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold rounded-lg inline-flex items-center gap-1 transition-colors cursor-pointer"
-                >
-                  <ShieldCheck class="w-3.5 h-3.5" />
-                  <span>Verificar entrega</span>
-                </button>
               </div>
             </div>
           </div>
@@ -2857,10 +2978,10 @@ onMounted(() => {
     <!-- ================================================================ -->
     <div
       v-if="showConfirmModal && selectedDonationForConfirm"
-      class="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      class="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
     >
-      <div class="bg-white rounded-2xl border border-stone-200 max-w-lg w-full p-6 sm:p-7 shadow-xl my-8 space-y-5">
-        <div class="flex items-start justify-between gap-4 pb-3 border-b border-stone-100">
+      <div class="bg-white rounded-2xl border border-stone-200 max-w-lg w-full shadow-xl flex flex-col max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] overflow-hidden">
+        <div class="shrink-0 flex items-start justify-between gap-4 px-5 sm:px-7 py-4 border-b border-stone-100">
           <div>
             <h2 class="text-lg font-bold text-stone-900">Confirmar Recepción de Donación Ofrecida</h2>
             <p class="text-xs text-stone-500 mt-0.5">
@@ -2869,6 +2990,7 @@ onMounted(() => {
             </p>
           </div>
           <button
+            type="button"
             @click="showConfirmModal = false"
             class="p-1.5 text-stone-400 hover:text-stone-700 rounded-lg cursor-pointer"
           >
@@ -2876,49 +2998,60 @@ onMounted(() => {
           </button>
         </div>
 
-        <form @submit.prevent="submitConfirmReceipt" class="space-y-4">
-          <div class="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-900 space-y-1">
+        <form @submit.prevent="submitConfirmReceipt" class="flex flex-col flex-1 min-h-0">
+          <div class="overflow-y-auto flex-1 px-5 sm:px-7 py-5 space-y-4">
+            <div
+              v-if="feedbackError"
+              role="alert"
+              class="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-3.5 py-2.5 text-xs flex items-center gap-2"
+            >
+              <AlertCircle class="w-4 h-4 shrink-0" />
+              <span>{{ feedbackError }}</span>
+            </div>
+
+            <div class="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-900 space-y-1">
+              <div>
+                <strong>Modalidad ofrecida:</strong> {{ formatModalityLabel(selectedDonationForConfirm.modalidad_entrega) }}
+              </div>
+              <div v-if="selectedDonationForConfirm.direccion_recojo">
+                <strong>Dirección de recojo:</strong> {{ selectedDonationForConfirm.direccion_recojo }}
+              </div>
+              <div v-if="selectedDonationForConfirm.notas_donante">
+                <strong>Notas del donante:</strong> {{ selectedDonationForConfirm.notas_donante }}
+              </div>
+            </div>
+
             <div>
-              <strong>Modalidad ofrecida:</strong> {{ formatModalityLabel(selectedDonationForConfirm.modalidad_entrega) }}
+              <label class="block text-xs font-semibold text-stone-700 mb-1">
+                Recibido / Verificado en Kirikú por *
+              </label>
+              <input
+                v-model="confirmForm.recibido_por"
+                required
+                type="text"
+                placeholder="Nombre completo del responsable de recepción"
+                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+              />
             </div>
-            <div v-if="selectedDonationForConfirm.direccion_recojo">
-              <strong>Dirección de recojo:</strong> {{ selectedDonationForConfirm.direccion_recojo }}
-            </div>
-            <div v-if="selectedDonationForConfirm.notas_donante">
-              <strong>Notas del donante:</strong> {{ selectedDonationForConfirm.notas_donante }}
+
+            <div>
+              <label class="block text-xs font-semibold text-stone-700 mb-1">
+                Observaciones de recepción (opcional)
+              </label>
+              <textarea
+                v-model="confirmForm.notas_recepcion"
+                rows="2"
+                placeholder="Ej. Transferencia verificada / Bienes recibidos completos en centro de acopio"
+                class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
+              ></textarea>
             </div>
           </div>
 
-          <div>
-            <label class="block text-xs font-semibold text-stone-700 mb-1">
-              Recibido / Verificado en Kirikú por *
-            </label>
-            <input
-              v-model="confirmForm.recibido_por"
-              required
-              type="text"
-              placeholder="Nombre completo del responsable de recepción"
-              class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-            />
-          </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-stone-700 mb-1">
-              Observaciones de recepción (opcional)
-            </label>
-            <textarea
-              v-model="confirmForm.notas_recepcion"
-              rows="2"
-              placeholder="Ej. Transferencia verificada / Bienes recibidos completos en centro de acopio"
-              class="w-full px-3.5 py-2 text-sm border border-stone-200 rounded-xl focus:outline-none focus:border-[#289EAB]"
-            ></textarea>
-          </div>
-
-          <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-stone-100">
+          <div class="shrink-0 flex items-center justify-end gap-2.5 px-5 sm:px-7 py-4 border-t border-stone-100 bg-stone-50/70">
             <button
               type="button"
               @click="showConfirmModal = false"
-              class="px-4 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-100 rounded-xl cursor-pointer"
+              class="px-4 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-200/60 rounded-xl cursor-pointer"
             >
               Cancelar
             </button>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { MapPin, Users, Calendar, ShieldAlert, ArrowRight, Building2, Image as ImageIcon } from 'lucide-vue-next';
+import { MapPin, Users, Calendar, ShieldAlert, ArrowRight, Building2, Sparkles } from 'lucide-vue-next';
 import type { Proyecto } from '../types';
 
 interface Props {
@@ -14,6 +14,20 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
+const imageError = ref(false);
+
+watch(
+  () => props.project.portada_url,
+  () => {
+    imageError.value = false;
+  }
+);
+
+const hasValidCover = computed(() => Boolean(props.project.portada_url?.trim()) && !imageError.value);
+
+const fallbackCategoryLabel = computed(() => {
+  return props.project.organizacion?.tipo || props.project.organizacion_tipo || 'Iniciativa Social';
+});
 
 function handleApplyClick() {
   emit('apply', props.project);
@@ -22,16 +36,34 @@ function handleApplyClick() {
 
 <template>
   <div class="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs hover:shadow-md transition-shadow flex flex-col h-full group">
-    <!-- Image slot from DB URL or clean placeholder -->
-    <div class="relative h-48 w-full bg-stone-100 overflow-hidden flex items-center justify-center">
+    <!-- Image slot from DB URL or styled Kirikú default cover -->
+    <div class="relative h-48 w-full overflow-hidden flex items-center justify-center bg-gradient-to-br from-[#1E4867] via-[#289EAB] to-[#0D9488]">
       <img
-        v-if="project.portada_url"
-        :src="project.portada_url"
+        v-if="hasValidCover"
+        :src="project.portada_url!"
         :alt="project.titulo"
+        @error="imageError = true"
         class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
       />
-      <div v-else class="text-stone-300 flex flex-col items-center justify-center gap-1">
-        <ImageIcon class="w-8 h-8" />
+      <div
+        v-else
+        class="relative w-full h-full p-5 flex flex-col justify-between text-white select-none"
+      >
+        <div class="flex items-center justify-between">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/15 backdrop-blur-xs text-[11px] font-semibold tracking-wide text-teal-50 border border-white/15">
+            <Sparkles class="w-3.5 h-3.5 text-[#F58F38]" />
+            <span>{{ fallbackCategoryLabel }}</span>
+          </span>
+        </div>
+
+        <div class="space-y-1">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-teal-100/80">
+            Voluntariado Kirikú
+          </div>
+          <div class="text-base font-extrabold leading-snug line-clamp-2 text-white">
+            {{ project.titulo }}
+          </div>
+        </div>
       </div>
 
       <!-- +18 indicator tag -->

@@ -710,4 +710,16 @@ export const api = {
       throw new Error(err?.response?.data?.error || err?.message || 'Error al exportar el reporte CSV');
     }
   },
+
+  async uploadProjectImage(payload: {
+    nombre: string;
+    tipo_mime: string;
+    datos_base64: string;
+  }): Promise<{ clave: string; url: string; tamano_bytes: number }> {
+    const res = await apiClient.post<{ clave: string; url: string; tamano_bytes: number }>(
+      '/imagenes/upload',
+      payload
+    );
+    return res.data;
+  },
 };

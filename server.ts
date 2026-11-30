@@ -30,7 +30,7 @@ async function startServer() {
   const PORT = process.env.PORT || 3000;
   const isProduction = process.env.NODE_ENV === 'production';
 
-  app.use(express.json());
+  app.use(express.json({ limit: '3mb' }));
   // Serve public assets (e.g. /logo.png) with instant response
   app.use(express.static(path.resolve(__dirname, 'public')));
 

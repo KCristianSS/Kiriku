@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import express, { NextFunction, Request, Response, Router } from 'express';
 import { dbPool, isDatabaseConfigured, query, supabaseAdmin } from './supabase';
 import {
@@ -5697,8 +5698,85 @@ router.put('/roles/users/:userId', authenticate, requirePermission('users.manage
 // -------------------------------------------------------------
 // 6. GESTIÓN DE IMÁGENES / ENLACES ALMACENADOS EN BASE DE DATOS
 // -------------------------------------------------------------
+let imagenesTableEnsured = false;
+
+async function ensureImagenesTable() {
+  if (imagenesTableEnsured) return;
+  await query(`
+    CREATE TABLE IF NOT EXISTS public.imagenes (
+      id SERIAL PRIMARY KEY,
+      clave TEXT NOT NULL UNIQUE,
+      nombre TEXT NOT NULL,
+      url TEXT,
+      tipo_mime TEXT,
+      datos_base64 TEXT,
+      tamano_bytes INTEGER,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await query(`
+    ALTER TABLE public.imagenes
+      ADD COLUMN IF NOT EXISTS url TEXT,
+      ADD COLUMN IF NOT EXISTS tipo_mime TEXT,
+      ADD COLUMN IF NOT EXISTS datos_base64 TEXT,
+      ADD COLUMN IF NOT EXISTS tamano_bytes INTEGER,
+      ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  `);
+  imagenesTableEnsured = true;
+}
+
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_UPLOAD_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
+
+router.post('/imagenes/upload', async (req: Request, res: Response) => {
+  try {
+    const rawNombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim() : 'portada.jpg';
+    const rawMime = typeof req.body?.tipo_mime === 'string' ? req.body.tipo_mime.trim().toLowerCase() : '';
+    const rawBase64Input = typeof req.body?.datos_base64 === 'string' ? req.body.datos_base64.trim() : '';
+
+    if (!ALLOWED_IMAGE_MIMES.has(rawMime)) {
+      return res.status(400).json({
+        error: 'Formato de imagen no admitido. Sube una imagen JPG, PNG o WEBP.',
+      });
+    }
+
+    const base64Clean = rawBase64Input.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+    if (!base64Clean || !/^[A-Za-z0-9+/=]+$/.test(base64Clean)) {
+      return res.status(400).json({ error: 'El archivo de imagen enviado no es válido.' });
+    }
+
+    const buffer = Buffer.from(base64Clean, 'base64');
+    if (buffer.length === 0 || buffer.length > MAX_UPLOAD_IMAGE_BYTES) {
+      return res.status(400).json({
+        error: 'La imagen debe pesar menos de 2 MB.',
+      });
+    }
+
+    await ensureImagenesTable();
+
+    const clave = `proyecto-${crypto.randomUUID()}`;
+    const safeNombre = rawNombre.slice(0, 140) || 'portada';
+    const rows = await query<{ id: number; clave: string; nombre: string; tipo_mime: string; tamano_bytes: number }>(
+      `INSERT INTO imagenes (clave, nombre, url, tipo_mime, datos_base64, tamano_bytes)
+       VALUES ($1, $2, NULL, $3, $4, $5)
+       RETURNING id, clave, nombre, tipo_mime, tamano_bytes`,
+      [clave, safeNombre, rawMime, base64Clean, buffer.length]
+    );
+
+    res.status(201).json({
+      ...rows[0],
+      url: `/api/imagenes/${clave}`,
+    });
+  } catch (err: any) {
+    console.error('Error uploading image to DB:', err);
+    res.status(500).json({ error: 'No se pudo guardar la imagen en la base de datos' });
+  }
+});
+
 router.get('/imagenes/:clave', async (req: Request, res: Response) => {
   try {
+    await ensureImagenesTable();
     const { clave } = req.params;
     const rows = await query(
       'SELECT url, tipo_mime, datos_base64 FROM imagenes WHERE clave = $1',
@@ -5732,6 +5810,7 @@ router.get('/imagenes/:clave', async (req: Request, res: Response) => {
 
 router.get('/imagenes', authenticate, requirePermission('projects.review'), async (req: Request, res: Response) => {
   try {
+    await ensureImagenesTable();
     const rows = await query(
       'SELECT id, clave, nombre, url, tipo_mime, created_at FROM imagenes ORDER BY created_at DESC'
     );
@@ -5744,6 +5823,7 @@ router.get('/imagenes', authenticate, requirePermission('projects.review'), asyn
 
 router.post('/imagenes', authenticate, requirePermission('projects.review'), async (req: Request, res: Response) => {
   try {
+    await ensureImagenesTable();
     const { clave, nombre, url, tipo_mime } = req.body;
 
     if (!clave || !nombre || !url) {
