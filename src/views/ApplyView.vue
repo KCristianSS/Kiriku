@@ -310,7 +310,7 @@ function goToTracking() {
       </button>
 
       <span class="text-xs text-stone-500 font-medium">
-        Historia: <strong class="text-stone-700">KIR-17: Validar Mayoría de Edad</strong>
+        <strong class="text-stone-700">Verificación de Mayoría de Edad (+18)</strong>
       </span>
     </div>
 
@@ -402,7 +402,7 @@ function goToTracking() {
             <div>
               <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E8F6F8] text-[#1E7B85] text-xs font-semibold mb-1">
                 <Sparkles class="w-3.5 h-3.5 text-[#F58F38]" />
-                <span>KIR-17: Validación de Mayoría de Edad</span>
+                <span>Validación de Mayoría de Edad (+18)</span>
               </div>
               <h1 class="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight">
                 Registrar Postulación

@@ -136,7 +136,7 @@ async function confirmApprove() {
     await api.reviewProject(projectToApprove.value.id, {
       estado: 'aprobado',
     });
-    successNotice.value = `¡Proyecto "${projectToApprove.value.titulo}" aprobado con éxito! Ya está listo para ser publicado en el módulo Publicar Proyectos (KIR-22).`;
+    successNotice.value = `¡Proyecto "${projectToApprove.value.titulo}" aprobado con éxito! Ya está listo para ser publicado en el módulo Publicar Proyectos.`;
     projectToApprove.value = null;
     await loadProjects();
   } catch (err: any) {
@@ -266,7 +266,7 @@ onMounted(() => {
         <div>
           <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F6F8] text-[#1E7B85] text-xs font-semibold mb-2">
             <ShieldCheck class="w-3.5 h-3.5 text-[#289EAB]" />
-            <span>Módulo de Auditoría (Historia KIR-21)</span>
+            <span>Módulo de Auditoría</span>
           </div>
           <h1 class="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight">
             Revisar Proyecto Antes de Publicarlo
@@ -708,7 +708,7 @@ onMounted(() => {
           <div class="font-bold text-stone-800">Efectos inmediatos de la aprobación:</div>
           <ul class="list-disc list-inside space-y-1 text-stone-600 text-[11px]">
             <li>El proyecto cambiará su estado a <span class="font-bold text-emerald-700">"aprobado"</span>.</li>
-            <li>Quedará habilitado en el módulo <strong>Publicar Proyectos (KIR-22)</strong> para hacerlo visible en el catálogo público.</li>
+            <li>Quedará habilitado en el módulo <strong>Publicar Proyectos</strong> para hacerlo visible en el catálogo público.</li>
             <li>Una vez publicado, los ciudadanos podrán postular al cupo de {{ projectToApprove.cupos_disponibles }} voluntarios.</li>
           </ul>
         </div>

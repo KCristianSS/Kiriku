@@ -651,9 +651,7 @@ async function loadInitialData() {
     // Continuar con carga normal si /status no responde
   }
 
-  await Promise.all([
-    store.fetchDonations(),
-    store.fetchCatalogs(),
+  const requests: Promise<unknown>[] = [
     store.fetchMetrics(),
     loadHistory(historyPage.value),
     loadNeeds(),
@@ -669,7 +667,13 @@ async function loadInitialData() {
         organizaciones.value = res;
       })
       .catch(() => {}),
-  ]);
+  ];
+
+  if (isAdminView.value) {
+    requests.unshift(store.fetchDonations(), store.fetchCatalogs());
+  }
+
+  await Promise.all(requests);
 }
 
 function handleSelectExistingDonante() {

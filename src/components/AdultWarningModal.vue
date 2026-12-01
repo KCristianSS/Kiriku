@@ -120,7 +120,7 @@ function handleConfirm() {
         <div>
           <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold mb-1">
             <AlertTriangle class="w-3.5 h-3.5 text-amber-600" />
-            <span>KIR-98: Requisito Excluyente</span>
+            <span>Requisito Excluyente (+18)</span>
           </div>
           <h3 id="modal-headline" class="text-xl sm:text-2xl font-extrabold text-stone-900 tracking-tight">
             Aviso de Mayoría de Edad (+18 Años)

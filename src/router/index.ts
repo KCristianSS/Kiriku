@@ -19,7 +19,14 @@ import PublishedProjectsView from '../views/admin/PublishedProjectsView.vue';
 import AuditLogsView from '../views/admin/AuditLogsView.vue';
 import LoginView from '../views/LoginView.vue';
 import { supabaseAuth } from '../auth';
+import { api } from '../api/client';
 
+declare module 'vue-router' {
+  interface RouteMeta {
+    requiresAuth?: boolean;
+    requiredPermissions?: string[];
+  }
+}
 
 const routes: RouteRecordRaw[] = [
   {
@@ -80,67 +87,67 @@ const routes: RouteRecordRaw[] = [
     path: '/admin/revision',
     name: 'admin-review',
     component: ProjectReviewView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiredPermissions: ['projects.review'] },
   },
   {
     path: '/admin/postulantes',
     name: 'admin-applicants',
     component: ApplicantsPoolView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiredPermissions: ['applications.read'] },
   },
   {
     path: '/admin/roles',
     name: 'admin-roles',
     component: RolesManagementView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiredPermissions: ['roles.manage', 'users.manage_roles'] },
   },
   {
     path: '/admin/evaluacion-inicial',
     name: 'admin-initial-evaluation',
     component: InitialEvaluationView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiredPermissions: ['evaluations.initial', 'applications.manage'] },
   },
   {
     path: '/admin/evaluacion-tecnica',
     name: 'admin-technical-evaluation',
     component: TechnicalEvaluationView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiredPermissions: ['evaluations.technical', 'applications.manage'] },
   },
   {
     path: '/admin/evaluacion-competencias',
     name: 'admin-competency-evaluation',
     component: CompetencyEvaluationView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiredPermissions: ['evaluations.competency', 'applications.manage'] },
   },
   {
     path: '/admin/evaluacion-personal',
     name: 'admin-personal-evaluation',
     component: PersonalEvaluationView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiredPermissions: ['evaluations.personal', 'applications.manage'] },
   },
   {
     path: '/admin/evaluacion-salud',
     name: 'admin-health-evaluation',
     component: HealthEvaluationView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiredPermissions: ['evaluations.health', 'applications.manage'] },
   },
   {
     path: '/admin/publicacion',
     name: 'admin-publish',
     component: PublishedProjectsView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiredPermissions: ['projects.publish', 'projects.review'] },
   },
   {
     path: '/admin/logs',
     name: 'admin-logs',
     component: AuditLogsView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiredPermissions: ['audit.read'] },
   },
   {
     path: '/admin/donaciones',
     name: 'admin-donations',
     component: DonationsView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiredPermissions: ['donations.manage'] },
   },
 
   {
@@ -158,15 +165,58 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
-  if (to.meta.requiresAuth) {
-    if (typeof window !== 'undefined' && localStorage.getItem('kiriku_admin_token')) {
-      return true;
-    }
+  if (!to.meta.requiresAuth) {
+    return true;
+  }
+
+  let hasSession = Boolean(typeof window !== 'undefined' && localStorage.getItem('kiriku_admin_token'));
+  if (!hasSession) {
     const { data } = (await supabaseAuth?.auth.getSession()) ?? { data: { session: null } };
-    if (!data.session) {
-      return { name: 'login', query: { redirect: to.fullPath } };
+    hasSession = Boolean(data.session);
+  }
+
+  if (!hasSession) {
+    return { name: 'login', query: { redirect: to.fullPath } };
+  }
+
+  const requiredPermissions = to.meta.requiredPermissions;
+  if (requiredPermissions && requiredPermissions.length > 0 && typeof window !== 'undefined') {
+    let userRole = localStorage.getItem('kiriku_user_role') || '';
+    let userPerms: string[] = [];
+    try {
+      const cached = JSON.parse(localStorage.getItem('kiriku_user_permissions') || '[]');
+      if (Array.isArray(cached)) userPerms = cached;
+    } catch {
+      userPerms = [];
+    }
+
+    if (localStorage.getItem('kiriku_admin_token')) {
+      try {
+        const me = await api.getMe();
+        userRole = me.rol || userRole;
+        userPerms = Array.isArray(me.permissions) ? me.permissions : userPerms;
+        localStorage.setItem('kiriku_user_role', userRole);
+        localStorage.setItem('kiriku_user_permissions', JSON.stringify(userPerms));
+      } catch (err: any) {
+        const status = err?.response?.status;
+        if (status === 401 || status === 403) {
+          localStorage.removeItem('kiriku_admin_token');
+          localStorage.removeItem('kiriku_user_role');
+          localStorage.removeItem('kiriku_user_permissions');
+          return { name: 'login', query: { redirect: to.fullPath } };
+        }
+      }
+    }
+
+    const allowed =
+      userRole === 'administrador' ||
+      requiredPermissions.some((perm) => userPerms.includes(perm));
+
+    if (!allowed) {
+      return { name: 'admin-dashboard', query: { denied: to.fullPath } };
     }
   }
+
   return true;
 });
 

@@ -303,7 +303,7 @@ function resetFilters() {
         <div>
           <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#289EAB] mb-1">
             <Users class="w-4 h-4" />
-            <span>Módulo Kirikú • KIR-18 (Épica KIR-2)</span>
+            <span>Gestión de Talento y Voluntariado</span>
           </div>
           <h1 class="text-3xl font-extrabold text-stone-900 tracking-tight">
             Banco de Postulantes por Perfil
@@ -886,7 +886,6 @@ function resetFilters() {
       <div
         v-if="selectedApplicant"
         class="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
-        @click.self="closeProfileModal"
       >
         <div class="bg-white rounded-3xl max-w-3xl w-full shadow-2xl border border-stone-200 overflow-hidden my-auto max-h-[90vh] flex flex-col">
           

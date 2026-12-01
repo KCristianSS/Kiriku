@@ -307,7 +307,7 @@ onMounted(() => {
 
         <span class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#E8F6F8] text-[#1E7B85] border border-[#289EAB]/20">
           <HeartHandshake class="w-3.5 h-3.5 text-[#289EAB]" />
-          <span>Formulario para Donantes · KIR-30</span>
+          <span>Formulario para Donantes</span>
         </span>
       </div>
 

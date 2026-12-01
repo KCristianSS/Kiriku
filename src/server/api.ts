@@ -36,13 +36,14 @@ import {
 import {
   areDevTokensEnabled,
   authenticate,
+  requireAnyPermission,
+  requireAnyPermissionIfProtected,
   requirePermission,
   signAuthToken,
   type AuthenticatedRequest,
 } from './authorization';
 import {
   hashPassword,
-  LOCKED_PASSWORD_SENTINEL,
   validatePasswordStrength,
   verifyPassword,
 } from './password';
@@ -64,7 +65,7 @@ import {
   recordSystemLog,
   type CsvColumn,
 } from './audit-logs';
-import { hasPermission } from './permissions';
+import { hasAnyPermission, hasPermission } from './permissions';
 
 const router: Router = express.Router();
 
@@ -987,7 +988,7 @@ router.patch('/proyectos/:id/revision', authenticate, requirePermission('project
 // -------------------------------------------------------------
 // PUBLICACIÓN Y VISIBILIDAD DE PROYECTOS APROBADOS (HISTORIA KIR-22: KIR-78, KIR-79, KIR-80, KIR-81)
 // -------------------------------------------------------------
-router.patch('/proyectos/:id/publicacion', authenticate, requirePermission('projects.review'), async (req: Request, res: Response) => {
+router.patch('/proyectos/:id/publicacion', authenticate, requireAnyPermission('projects.publish', 'projects.review'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { publicado } = req.body;
@@ -2173,7 +2174,7 @@ router.get('/postulantes/:id', async (req: Request, res: Response) => {
 // -------------------------------------------------------------
 
 // KIR-71: Métricas de la etapa inicial
-router.get('/evaluaciones/inicial/metricas', async (_req: Request, res: Response) => {
+router.get('/evaluaciones/inicial/metricas', requireAnyPermissionIfProtected('evaluations.initial', 'applications.manage'), async (_req: Request, res: Response) => {
   try {
     const stats = await query<{
       total: string;
@@ -2271,7 +2272,7 @@ export function filterAndSortEvaluationItems<
 }
 
 // KIR-70 & KIR-71: Consulta y listado de postulaciones en etapa inicial
-router.get('/evaluaciones/inicial', async (req: Request, res: Response) => {
+router.get('/evaluaciones/inicial', requireAnyPermissionIfProtected('evaluations.initial', 'applications.manage'), async (req: Request, res: Response) => {
   try {
     const { estado, proyecto_id, q, categoria, puntaje_min, puntaje_max, ordenar } = req.query;
     const scoreRange = validateScoreRange(puntaje_min, puntaje_max, 100);
@@ -2417,7 +2418,7 @@ router.get('/evaluaciones/inicial', async (req: Request, res: Response) => {
 });
 
 // KIR-71: Registrar decisión y calificar etapa inicial de una postulación
-router.post('/evaluaciones/inicial/:postulacion_id', async (req: Request, res: Response) => {
+router.post('/evaluaciones/inicial/:postulacion_id', requireAnyPermissionIfProtected('evaluations.initial', 'applications.manage'), async (req: Request, res: Response) => {
   try {
     const { postulacion_id } = req.params;
     const { estado, evaluador, comentarios, criterios } = req.body;
@@ -2528,7 +2529,7 @@ router.post('/evaluaciones/inicial/:postulacion_id', async (req: Request, res: R
 // -------------------------------------------------------------
 
 // KIR-67: Métricas de la etapa técnica
-router.get('/evaluaciones/tecnica/metricas', async (_req: Request, res: Response) => {
+router.get('/evaluaciones/tecnica/metricas', requireAnyPermissionIfProtected('evaluations.technical', 'applications.manage'), async (_req: Request, res: Response) => {
   try {
     const stats = await query<{
       total: string;
@@ -2568,7 +2569,7 @@ router.get('/evaluaciones/tecnica/metricas', async (_req: Request, res: Response
 });
 
 // KIR-67: Consulta y listado de postulaciones para Socio Territorial en etapa técnica
-router.get('/evaluaciones/tecnica', async (req: Request, res: Response) => {
+router.get('/evaluaciones/tecnica', requireAnyPermissionIfProtected('evaluations.technical', 'applications.manage'), async (req: Request, res: Response) => {
   try {
     const { estado, proyecto_id, q, categoria, puntaje_min, puntaje_max, ordenar } = req.query;
     const scoreRange = validateScoreRange(puntaje_min, puntaje_max, 100);
@@ -2729,7 +2730,7 @@ router.get('/evaluaciones/tecnica', async (req: Request, res: Response) => {
 });
 
 // KIR-67: Registrar decisión técnica del Socio Territorial y desbloquear Entrevista Personal
-router.post('/evaluaciones/tecnica/:postulacion_id', async (req: Request, res: Response) => {
+router.post('/evaluaciones/tecnica/:postulacion_id', requireAnyPermissionIfProtected('evaluations.technical', 'applications.manage'), async (req: Request, res: Response) => {
   try {
     const { postulacion_id } = req.params;
     const { estado, evaluador, comentarios, puntaje_tecnico, criterios } = req.body;
@@ -2862,7 +2863,7 @@ router.post('/evaluaciones/tecnica/:postulacion_id', async (req: Request, res: R
 router.get(
   '/evaluaciones/salud/metricas',
   authenticate,
-  requirePermission('applications.read'),
+  requireAnyPermission('evaluations.health', 'applications.read', 'applications.manage'),
   async (_req: Request, res: Response) => {
     try {
       const stats = await query<{
@@ -2907,7 +2908,7 @@ router.get(
 router.get(
   '/evaluaciones/salud',
   authenticate,
-  requirePermission('applications.read'),
+  requireAnyPermission('evaluations.health', 'applications.read', 'applications.manage'),
   async (req: Request, res: Response) => {
     try {
       const { estado, proyecto_id, q, categoria, puntaje_min, puntaje_max, ordenar } = req.query;
@@ -3077,7 +3078,7 @@ router.get(
 router.post(
   '/evaluaciones/salud/:postulacion_id',
   authenticate,
-  requirePermission('applications.manage'),
+  requireAnyPermission('evaluations.health', 'applications.manage'),
   async (req: Request, res: Response) => {
     try {
       const { postulacion_id } = req.params;
@@ -3211,7 +3212,7 @@ router.post(
 
 
 // KIR-63: Consulta de postulaciones listas para la entrevista personal.
-router.get('/evaluaciones/personal', async (req: Request, res: Response) => {
+router.get('/evaluaciones/personal', requireAnyPermissionIfProtected('evaluations.personal', 'applications.manage'), async (req: Request, res: Response) => {
   try {
     const { estado, proyecto_id, q, categoria, puntaje_min, puntaje_max, ordenar } = req.query;
     const scoreRange = validateScoreRange(puntaje_min, puntaje_max, 100);
@@ -3336,7 +3337,7 @@ router.get('/evaluaciones/personal', async (req: Request, res: Response) => {
 });
 
 // KIR-63: Registra entrevista personal y habilita la etapa por competencias.
-router.post('/evaluaciones/personal/:postulacion_id', async (req: Request, res: Response) => {
+router.post('/evaluaciones/personal/:postulacion_id', requireAnyPermissionIfProtected('evaluations.personal', 'applications.manage'), async (req: Request, res: Response) => {
   try {
     const { postulacion_id } = req.params;
     const { estado, evaluador, comentarios, criterios } = req.body ?? {};
@@ -3419,7 +3420,7 @@ router.post('/evaluaciones/personal/:postulacion_id', async (req: Request, res: 
 });
 
 // KIR-59: Consulta de postulaciones en la evaluación por competencias.
-router.get('/evaluaciones/competencias', async (req: Request, res: Response) => {
+router.get('/evaluaciones/competencias', requireAnyPermissionIfProtected('evaluations.competency', 'applications.manage'), async (req: Request, res: Response) => {
   try {
     const { estado, proyecto_id, q, categoria, puntaje_min, puntaje_max, ordenar } = req.query;
     const scoreRange = validateScoreRange(puntaje_min, puntaje_max, 100);
@@ -3545,7 +3546,7 @@ router.get('/evaluaciones/competencias', async (req: Request, res: Response) => 
 });
 
 // KIR-59: Registra la rúbrica y habilita salud integral al aprobar competencias.
-router.post('/evaluaciones/competencias/:postulacion_id', async (req: Request, res: Response) => {
+router.post('/evaluaciones/competencias/:postulacion_id', requireAnyPermissionIfProtected('evaluations.competency', 'applications.manage'), async (req: Request, res: Response) => {
   try {
     const { postulacion_id } = req.params;
     const { estado, evaluador, comentarios, criterios } = req.body ?? {};
@@ -3877,7 +3878,7 @@ function mapEntregaRow(e: any) {
   };
 }
 
-router.get('/donaciones/donantes', async (_req: Request, res: Response) => {
+router.get('/donaciones/donantes', requireAnyPermissionIfProtected('donations.manage'), async (_req: Request, res: Response) => {
   try {
     const rows = await query(`
       SELECT dn.*, COUNT(d.id)::int AS total_donaciones
@@ -3894,7 +3895,7 @@ router.get('/donaciones/donantes', async (_req: Request, res: Response) => {
   }
 });
 
-router.get('/donaciones/receptores', async (_req: Request, res: Response) => {
+router.get('/donaciones/receptores', requireAnyPermissionIfProtected('donations.manage'), async (_req: Request, res: Response) => {
   try {
     const rows = await query(`
       SELECT r.*,
@@ -4040,7 +4041,7 @@ router.get('/donaciones/historial', async (req: Request, res: Response) => {
   }
 });
 
-router.get('/donaciones', async (req: Request, res: Response) => {
+router.get('/donaciones', requireAnyPermissionIfProtected('donations.manage'), async (req: Request, res: Response) => {
   try {
     const search = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     const tipoFilter = typeof req.query.tipo === 'string' ? req.query.tipo.trim() : '';
@@ -4237,7 +4238,7 @@ router.get('/donaciones', async (req: Request, res: Response) => {
   }
 });
 
-router.get('/donaciones/:id/trazabilidad', async (req: Request, res: Response) => {
+router.get('/donaciones/:id/trazabilidad', requireAnyPermissionIfProtected('donations.manage'), async (req: Request, res: Response) => {
   try {
     const idParam = String(req.params.id || '').trim().toUpperCase();
     const numericId = idParam.startsWith('KIR-DON-')
@@ -4353,7 +4354,7 @@ router.get('/donaciones/:id/trazabilidad', async (req: Request, res: Response) =
   }
 });
 
-router.post('/donaciones', async (req: Request, res: Response) => {
+router.post('/donaciones', requireAnyPermissionIfProtected('donations.manage'), async (req: Request, res: Response) => {
   const client = await dbPool.connect();
   try {
     const {
@@ -4696,7 +4697,7 @@ router.post('/donaciones/ofrecer', async (req: Request, res: Response) => {
 });
 
 // Confirmar recepción de una donación ofrecida (pasa de 'ofrecida' a 'recibida')
-router.patch('/donaciones/:id/confirmar-recepcion', async (req: Request, res: Response) => {
+router.patch('/donaciones/:id/confirmar-recepcion', requireAnyPermissionIfProtected('donations.manage'), async (req: Request, res: Response) => {
   try {
     const donacionId = Number(req.params.id);
     if (!Number.isInteger(donacionId) || donacionId <= 0) {
@@ -4768,7 +4769,7 @@ router.patch('/donaciones/:id/confirmar-recepcion', async (req: Request, res: Re
   }
 });
 
-router.post('/donaciones/:id/entregas', async (req: Request, res: Response) => {
+router.post('/donaciones/:id/entregas', requireAnyPermissionIfProtected('donations.manage'), async (req: Request, res: Response) => {
   const client = await dbPool.connect();
   try {
     const donacionId = Number(req.params.id);
@@ -4979,7 +4980,7 @@ router.post('/donaciones/:id/entregas', async (req: Request, res: Response) => {
   }
 });
 
-router.patch('/donaciones/entregas/:entregaId', async (req: Request, res: Response) => {
+router.patch('/donaciones/entregas/:entregaId', requireAnyPermissionIfProtected('donations.manage'), async (req: Request, res: Response) => {
   const client = await dbPool.connect();
   try {
     const entregaId = Number(req.params.entregaId);
@@ -5344,9 +5345,66 @@ router.get('/metrics', async (req: Request, res: Response) => {
 // -------------------------------------------------------------
 // 5.5. ROLES Y GESTIÓN DE USUARIOS (KIR-11 & KIR-6)
 // -------------------------------------------------------------
-router.get('/roles/permissions', authenticate, requirePermission('roles.manage'), async (_req, res) => {
+let granularPermissionsEnsured = false;
+
+async function ensureGranularPermissions() {
+  if (granularPermissionsEnsured) return;
+  await query(
+    `INSERT INTO public.permissions (code, name, description) VALUES
+       ('evaluations.initial', 'Evaluación Inicial', 'Validar mayoría de edad (+18) y requisitos de admisión inicial'),
+       ('evaluations.technical', 'Evaluación Técnica', 'Valorar perfil técnico y aprobar paso a entrevista'),
+       ('evaluations.personal', 'Evaluación Personal', 'Registrar entrevistas personales, motivación y compromiso social'),
+       ('evaluations.competency', 'Evaluación por Competencias', 'Calificar trabajo en equipo, liderazgo, comunicación y adaptación'),
+       ('evaluations.health', 'Evaluación de Salud', 'Registrar aptitud física y psicológica de los postulantes'),
+       ('projects.publish', 'Publicar proyectos', 'Controlar publicación y visibilidad de proyectos aprobados en el catálogo')
+     ON CONFLICT (code) DO UPDATE
+     SET name = EXCLUDED.name,
+         description = EXCLUDED.description`
+  );
+  await query(
+    `INSERT INTO public.role_permissions (role_id, permission_id)
+     SELECT r.id, p.id
+     FROM public.roles r
+     JOIN public.permissions p ON p.code IN (
+       'evaluations.initial',
+       'evaluations.technical',
+       'evaluations.personal',
+       'evaluations.competency',
+       'evaluations.health',
+       'projects.publish'
+     )
+     WHERE r.code = 'administrador'
+     ON CONFLICT DO NOTHING`
+  );
+  await query(
+    `INSERT INTO public.role_permissions (role_id, permission_id)
+     SELECT r.id, p.id
+     FROM public.roles r
+     JOIN public.permissions p ON p.code IN (
+       'evaluations.initial',
+       'evaluations.technical',
+       'evaluations.personal',
+       'evaluations.competency',
+       'evaluations.health'
+     )
+     WHERE r.code = 'evaluador'
+     ON CONFLICT DO NOTHING`
+  );
+  await query(
+    `INSERT INTO public.role_permissions (role_id, permission_id)
+     SELECT r.id, p.id
+     FROM public.roles r
+     JOIN public.permissions p ON p.code IN ('projects.publish')
+     WHERE r.code = 'gestor_proyectos'
+     ON CONFLICT DO NOTHING`
+  );
+  granularPermissionsEnsured = true;
+}
+
+router.get('/roles/permissions', authenticate, requireAnyPermission('roles.manage', 'users.manage_roles'), async (_req, res) => {
   try {
-    res.json(await query('SELECT id, code, name, description FROM permissions ORDER BY name'));
+    await ensureGranularPermissions();
+    res.json(await query('SELECT id, code, name, description FROM permissions ORDER BY id ASC'));
   } catch (error) {
     console.error('Error obteniendo permisos:', error);
     res.status(500).json({ error: 'No se pudieron obtener los permisos' });
@@ -5389,11 +5447,9 @@ router.post('/roles/users', authenticate, requirePermission('users.manage_roles'
     return res.status(400).json({ error: 'Nombre (mínimo 2 letras), correo válido y rol obligatorio son requeridos' });
   }
 
-  if (rawPassword.length > 0) {
-    const strengthError = validatePasswordStrength(rawPassword);
-    if (strengthError) {
-      return res.status(400).json({ error: strengthError });
-    }
+  const strengthError = validatePasswordStrength(rawPassword);
+  if (strengthError) {
+    return res.status(400).json({ error: strengthError });
   }
 
   try {
@@ -5405,11 +5461,14 @@ router.post('/roles/users', authenticate, requirePermission('users.manage_roles'
     let createdUserId: string | null = null;
     let createdEmail: string = email;
 
-    // Intentar invitación a través de Supabase Auth Admin si está disponible
+    // Si Supabase Admin está disponible, crear el usuario confirmado con su contraseña inicial (sin depender de envío de correo)
     if (supabaseAdmin) {
       try {
-        const { data, error } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
-          data: { full_name: name },
+        const { data, error } = await supabaseAdmin.auth.admin.createUser({
+          email,
+          password: rawPassword,
+          email_confirm: true,
+          user_metadata: { full_name: name },
         });
         if (data?.user) {
           createdUserId = data.user.id;
@@ -5462,17 +5521,17 @@ router.post('/roles/users', authenticate, requirePermission('users.manage_roles'
       [createdUserId, roleId, assignedBy]
     );
 
-    // Sincronizar en public.usuarios con hash BCrypt si se especificó contraseña (o bloqueada hasta asignación)
-    const storedPassword = rawPassword.length > 0 ? await hashPassword(rawPassword) : LOCKED_PASSWORD_SENTINEL;
+    // Sincronizar en public.usuarios siempre con hash BCrypt de la contraseña obligatoria
+    const storedPassword = await hashPassword(rawPassword);
     await query(
       `INSERT INTO public.usuarios (id, nombre, email, password, rol, activo, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, TRUE, NOW(), NOW())
        ON CONFLICT (email) DO UPDATE
        SET nombre = EXCLUDED.nombre,
            rol = EXCLUDED.rol,
-           password = CASE WHEN $6::boolean THEN EXCLUDED.password ELSE public.usuarios.password END,
+           password = EXCLUDED.password,
            updated_at = NOW()`,
-      [createdUserId, name, createdEmail, storedPassword, roles[0].code, rawPassword.length > 0]
+      [createdUserId, name, createdEmail, storedPassword, roles[0].code]
     );
 
     await recordSystemLog({
@@ -5486,7 +5545,7 @@ router.post('/roles/users', authenticate, requirePermission('users.manage_roles'
     res.status(201).json({
       id: createdUserId,
       email: createdEmail,
-      message: 'Usuario registrado exitosamente y rol asignado.',
+      message: 'Usuario registrado exitosamente con contraseña segura y rol asignado.',
     });
   } catch (error: any) {
     console.error('Error registrando usuario:', error);
@@ -5506,22 +5565,37 @@ router.patch('/roles/users/:userId/password', authenticate, requirePermission('u
   }
 
   try {
+    let targetEmail = '';
+    let targetName = 'Usuario Kirikú';
+
     const authUser = await query<{ id: string; email: string; nombre: string | null }>(
       `SELECT id, email, raw_user_meta_data->>'full_name' AS nombre
        FROM auth.users WHERE id = $1 LIMIT 1`,
       [userId]
     );
-    if (authUser.length === 0) {
-      return res.status(404).json({ error: 'Usuario no encontrado' });
+
+    if (authUser.length > 0) {
+      targetEmail = authUser[0].email;
+      targetName = authUser[0].nombre || targetName;
+    } else {
+      const localUser = await query<{ id: string; email: string; nombre: string | null }>(
+        `SELECT id, email, nombre FROM public.usuarios WHERE id::text = $1 LIMIT 1`,
+        [userId]
+      );
+      if (localUser.length === 0) {
+        return res.status(404).json({ error: 'Usuario no encontrado' });
+      }
+      targetEmail = localUser[0].email;
+      targetName = localUser[0].nombre || targetName;
     }
 
     const hash = await hashPassword(newPassword);
     const updated = await query<{ id: string }>(
       `UPDATE public.usuarios
        SET password = $1, updated_at = NOW()
-       WHERE id = $2 OR LOWER(email) = LOWER($3)
+       WHERE id::text = $2 OR LOWER(email) = LOWER($3)
        RETURNING id`,
-      [hash, userId, authUser[0].email]
+      [hash, userId, targetEmail]
     );
 
     if (updated.length === 0) {
@@ -5534,7 +5608,7 @@ router.patch('/roles/users/:userId/password', authenticate, requirePermission('u
       await query(
         `INSERT INTO public.usuarios (id, nombre, email, password, rol, activo, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, TRUE, NOW(), NOW())`,
-        [userId, authUser[0].nombre || 'Usuario Kirikú', authUser[0].email, hash, roleRows[0]?.code || 'voluntario']
+        [userId, targetName, targetEmail, hash, roleRows[0]?.code || 'voluntario']
       );
     }
 
@@ -5543,18 +5617,19 @@ router.patch('/roles/users/:userId/password', authenticate, requirePermission('u
       action: 'ROLE_USER_PASSWORD_RESET',
       module: 'roles',
       status: 'success',
-      details: `Credencial BCrypt actualizada para ${authUser[0].email}`,
+      details: `Credencial BCrypt actualizada para ${targetEmail}`,
     }).catch(() => {});
 
-    return res.json({ message: `Contraseña actualizada con hash seguro para ${authUser[0].email}.` });
+    return res.json({ message: `Contraseña actualizada con hash seguro para ${targetEmail}.` });
   } catch (error) {
     console.error('Error actualizando contraseña de usuario:', error);
     return res.status(500).json({ error: 'No se pudo actualizar la contraseña del usuario' });
   }
 });
 
-router.get('/roles', authenticate, requirePermission('roles.manage'), async (_req, res) => {
+router.get('/roles', authenticate, requireAnyPermission('roles.manage', 'users.manage_roles'), async (_req, res) => {
   try {
+    await ensureGranularPermissions();
     res.json(
       await query(
         `SELECT r.id, r.code, r.name, r.description, r.active,
@@ -5908,13 +5983,18 @@ router.get(
       return res.status(400).json({ error: `Módulo exportable no reconocido: ${modulo}` });
     }
 
-    const extraPermissionMap: Record<string, string> = {
-      'evaluacion-salud': 'applications.read',
-      roles: 'roles.manage',
-      logs: 'audit.read',
+    const extraPermissionMap: Record<string, string[]> = {
+      'evaluacion-inicial': ['evaluations.initial', 'applications.read', 'applications.manage'],
+      'evaluacion-tecnica': ['evaluations.technical', 'applications.read', 'applications.manage'],
+      'evaluacion-personal': ['evaluations.personal', 'applications.read', 'applications.manage'],
+      'evaluacion-competencias': ['evaluations.competency', 'applications.read', 'applications.manage'],
+      'evaluacion-salud': ['evaluations.health', 'applications.read', 'applications.manage'],
+      donaciones: ['donations.manage'],
+      roles: ['roles.manage'],
+      logs: ['audit.read'],
     };
-    const requiredExtra = extraPermissionMap[modulo];
-    if (requiredExtra && !hasPermission(req.userId, req.permissions, requiredExtra)) {
+    const requiredExtraList = extraPermissionMap[modulo];
+    if (requiredExtraList && !hasAnyPermission(req.userId, req.permissions, requiredExtraList)) {
       await recordSystemLog({
         ...getActorMeta(req),
         action: 'EXPORT_DENIED',
@@ -5923,9 +6003,11 @@ router.get(
         duration_ms: Date.now() - startMs,
         filters_json: req.query as Record<string, unknown>,
         status: 'denied',
-        details: `Exportación denegada por falta de permiso ${requiredExtra}`,
+        details: `Exportación denegada por falta de permiso (${requiredExtraList.join(' o ')})`,
       }).catch(() => {});
-      return res.status(403).json({ error: `No tienes permiso (${requiredExtra}) para exportar ${modulo}` });
+      return res.status(403).json({
+        error: `No tienes permiso (${requiredExtraList.join(' o ')}) para exportar ${modulo}`,
+      });
     }
 
     try {

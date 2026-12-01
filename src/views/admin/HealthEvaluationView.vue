@@ -384,7 +384,7 @@ async function handleSaveEvaluation() {
         <div>
           <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#EB455F] mb-1">
             <HeartPulse class="w-4 h-4" />
-            <span>Módulo Kirikú • KIR-28 (Épica KIR-4 • Etapa 5)</span>
+            <span>Etapa 5 · Salud Física y Psicológica</span>
           </div>
           <h1 class="text-3xl font-extrabold text-stone-900 tracking-tight">
             Evaluación de Salud Física y Psicológica
@@ -872,7 +872,6 @@ async function handleSaveEvaluation() {
       <div
         v-if="selectedItem"
         class="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
-        @click.self="closeEvaluationModal"
       >
         <div class="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-auto max-h-[92vh] flex flex-col">
           <!-- Modal Header -->
@@ -886,7 +885,7 @@ async function handleSaveEvaluation() {
 
             <div class="flex items-center gap-2 text-xs font-semibold text-rose-200 mb-1">
               <Brain class="w-4 h-4" />
-              <span>Etapa 5 Final • Salud Física y Psicológica (KIR-28)</span>
+              <span>Etapa 5 Final · Salud Física y Psicológica</span>
             </div>
 
             <h2 class="text-xl sm:text-2xl font-bold text-white">

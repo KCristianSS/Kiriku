@@ -189,7 +189,7 @@ function statusClass(status: string) {
       <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-stone-200 pb-5">
         <div>
           <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-700 mb-1">
-            <MessageCircle class="w-4 h-4" /><span>Etapa 3 · KIR-26</span>
+            <MessageCircle class="w-4 h-4" /><span>Etapa 3 · Entrevista Personal</span>
           </div>
           <h1 class="text-3xl font-extrabold text-stone-900 tracking-tight">Evaluación Personal</h1>
           <p class="text-stone-600 text-sm mt-1">Registra la entrevista y valora motivación, compromiso y disponibilidad.</p>

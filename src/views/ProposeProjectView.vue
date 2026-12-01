@@ -287,7 +287,7 @@ function handleResetForm() {
           </router-link>
           <span class="text-xs font-semibold px-3 py-1 rounded-full bg-[#E8F6F8] text-[#1E7B85] border border-[#289EAB]/20 flex items-center gap-1.5">
             <Sparkles class="w-3.5 h-3.5 text-[#F58F38]" />
-            <span>KIR-106 • Épica KIR-3</span>
+            <span>Propuestas de Proyectos</span>
           </span>
         </div>
       </div>
@@ -336,7 +336,7 @@ function handleResetForm() {
           </div>
 
           <div class="text-xs bg-amber-50 text-amber-900 p-3 rounded-xl border border-amber-200/70 mt-2">
-            💡 <strong>Siguiente paso:</strong> El equipo auditor de Kirikú revisará el cumplimiento de requerimientos y logística (KIR-21). Una vez aprobado, estará disponible automáticamente en el catálogo para postulantes.
+            💡 <strong>Siguiente paso:</strong> El equipo de Kirikú revisará el cumplimiento de requerimientos y logística. Una vez aprobado, estará disponible automáticamente en el catálogo para postulantes.
           </div>
         </div>
 
@@ -396,7 +396,7 @@ function handleResetForm() {
           <!-- Status Reminder Badge -->
           <div class="mt-4 inline-flex items-center gap-2 text-xs font-medium text-teal-100 bg-black/20 px-3.5 py-1.5 rounded-xl border border-white/10">
             <Clock class="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span>El proyecto se registrará con estado inicial <strong>pendiente_revision</strong> (KIR-108).</span>
+            <span>El proyecto se registrará con estado inicial <strong>pendiente de revisión</strong>.</span>
           </div>
         </div>
 
@@ -526,7 +526,7 @@ function handleResetForm() {
                   <span>Restricción de Mayoría de Edad (+18 años)</span>
                 </div>
                 <p class="text-[11px] text-stone-500">
-                  Si se activa, el sistema aplicará la validación matemática estricta al momento de la postulación (KIR-17).
+                  Si se activa, el sistema validará la mayoría de edad al momento de la postulación.
                 </p>
               </div>
               <label class="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">

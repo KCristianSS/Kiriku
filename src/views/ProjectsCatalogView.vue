@@ -165,7 +165,7 @@ function handleConfirmAdult(payload?: { confirmedDate?: string }) {
           </div>
 
           <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-stone-900 tracking-tight leading-tight mb-1.5">
-            Jaimawi
+            Yaimawi
           </h1>
 
           <p class="text-base sm:text-lg font-bold text-stone-700 mb-3">

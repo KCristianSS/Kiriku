@@ -138,7 +138,7 @@ export const api = {
     name: string;
     email: string;
     role_id: number;
-    password?: string;
+    password: string;
   }): Promise<any> {
     const res = await apiClient.post('/roles/users', payload);
     return res.data;

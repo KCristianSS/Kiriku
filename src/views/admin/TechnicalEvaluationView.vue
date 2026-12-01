@@ -274,7 +274,7 @@ async function handleSaveEvaluation() {
         <div>
           <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#F58F38] mb-1">
             <Wrench class="w-4 h-4" />
-            <span>Módulo Socio Territorial • KIR-25 (Épica KIR-4)</span>
+            <span>Etapa 2 · Socio Territorial</span>
           </div>
           <h1 class="text-3xl font-extrabold text-stone-900 tracking-tight">
             Gestionar Evaluación Técnica
@@ -551,7 +551,7 @@ async function handleSaveEvaluation() {
         </div>
         <h3 class="text-lg font-bold text-stone-800 mb-1">No hay postulaciones en esta bandeja</h3>
         <p class="text-sm text-stone-500 max-w-md mx-auto">
-          Las postulaciones se habilitan automáticamente para evaluación técnica cuando superan la Evaluación Inicial (KIR-24).
+          Las postulaciones se habilitan automáticamente para evaluación técnica cuando superan la Evaluación Inicial.
         </p>
       </div>
 
@@ -671,7 +671,6 @@ async function handleSaveEvaluation() {
       <div
         v-if="selectedItem"
         class="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
-        @click.self="closeEvaluationModal"
       >
         <div class="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-auto max-h-[92vh] flex flex-col">
           <div class="bg-gradient-to-r from-[#1E4867] to-[#289EAB] text-white p-6 relative">

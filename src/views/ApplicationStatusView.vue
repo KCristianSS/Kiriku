@@ -187,7 +187,7 @@ onUnmounted(() => {
       <div class="max-w-2xl">
         <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F6F8] text-[#1E7B85] text-xs font-semibold mb-3">
           <Sparkles class="w-3.5 h-3.5 text-[#289EAB]" />
-          <span>Seguimiento de Postulación · KIR-29</span>
+          <span>Seguimiento de Postulación</span>
         </div>
 
         <h1 class="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight mb-2">

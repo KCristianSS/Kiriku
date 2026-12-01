@@ -38,6 +38,12 @@ const newUserEmail = ref('');
 const newUserPassword = ref('');
 const newUserRole = ref<number | string | null>(null);
 
+const passwordModalUser = ref<RoleUser | null>(null);
+const resetPasswordValue = ref('');
+const resetPasswordConfirm = ref('');
+const resetPasswordError = ref('');
+const resettingPassword = ref(false);
+
 const editingId = ref<number | string | null>(null);
 const code = ref('');
 const name = ref('');
@@ -161,7 +167,11 @@ async function assign() {
 }
 
 async function registerUser() {
-  if (!newUserName.value.trim() || !newUserEmail.value.trim() || newUserRole.value === null) return;
+  if (!newUserName.value.trim() || !newUserEmail.value.trim() || !newUserPassword.value || newUserRole.value === null) return;
+  if (newUserPassword.value.length < 8 || !/[A-Za-z]/.test(newUserPassword.value) || !/\d/.test(newUserPassword.value)) {
+    error.value = 'La contraseña debe tener al menos 8 caracteres e incluir letras y números.';
+    return;
+  }
   error.value = '';
   notice.value = '';
   busy.value = true;
@@ -170,7 +180,7 @@ async function registerUser() {
       name: newUserName.value.trim(),
       email: newUserEmail.value.trim(),
       role_id: Number(newUserRole.value),
-      ...(newUserPassword.value ? { password: newUserPassword.value } : {}),
+      password: newUserPassword.value,
     });
     notice.value = result.message || 'Usuario registrado exitosamente y rol asignado.';
     newUserName.value = '';
@@ -182,6 +192,50 @@ async function registerUser() {
     error.value = e.response?.data?.error || 'No se pudo registrar el usuario.';
   } finally {
     busy.value = false;
+  }
+}
+
+function openPasswordModal(user: RoleUser) {
+  passwordModalUser.value = user;
+  resetPasswordValue.value = '';
+  resetPasswordConfirm.value = '';
+  resetPasswordError.value = '';
+}
+
+function closePasswordModal() {
+  passwordModalUser.value = null;
+  resetPasswordValue.value = '';
+  resetPasswordConfirm.value = '';
+  resetPasswordError.value = '';
+}
+
+async function submitUserPasswordReset() {
+  if (!passwordModalUser.value) return;
+  if (
+    resetPasswordValue.value.length < 8 ||
+    !/[A-Za-z]/.test(resetPasswordValue.value) ||
+    !/\d/.test(resetPasswordValue.value)
+  ) {
+    resetPasswordError.value = 'La contraseña debe tener al menos 8 caracteres e incluir al menos una letra y un número.';
+    return;
+  }
+  if (resetPasswordValue.value !== resetPasswordConfirm.value) {
+    resetPasswordError.value = 'Las contraseñas no coinciden.';
+    return;
+  }
+
+  resettingPassword.value = true;
+  resetPasswordError.value = '';
+  error.value = '';
+  notice.value = '';
+  try {
+    const res = await api.resetUserPassword(passwordModalUser.value.id, resetPasswordValue.value);
+    notice.value = res.message || `Contraseña asignada correctamente para ${passwordModalUser.value.email}.`;
+    closePasswordModal();
+  } catch (e: any) {
+    resetPasswordError.value = e.response?.data?.error || 'No se pudo actualizar la contraseña.';
+  } finally {
+    resettingPassword.value = false;
   }
 }
 
@@ -219,7 +273,7 @@ onMounted(() => {
       <div>
         <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F6F8] text-[#1E7B85] text-xs font-semibold mb-2">
           <KeyRound class="w-3.5 h-3.5 text-[#289EAB]" />
-          <span>Control de Acceso RBAC (KIR-11 & KIR-6)</span>
+          <span>Control de Acceso RBAC</span>
         </div>
         <h1 class="text-3xl font-extrabold text-stone-900 tracking-tight">Roles y Permisos</h1>
         <p class="mt-1 text-sm text-stone-600">
@@ -332,8 +386,29 @@ onMounted(() => {
         </div>
 
         <fieldset class="space-y-2 pt-2 border-t border-stone-100">
-          <legend class="text-xs font-bold text-stone-800 uppercase tracking-wider mb-2">Permisos asignados al rol</legend>
-          <div class="space-y-2 max-h-56 overflow-y-auto pr-1">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <legend class="text-xs font-bold text-stone-800 uppercase tracking-wider">
+              Permisos asignados al rol ({{ selectedPermissions.length }} / {{ permissions.length }})
+            </legend>
+            <div class="flex items-center gap-2 text-[11px] font-semibold">
+              <button
+                type="button"
+                @click="selectedPermissions = permissions.map((p) => p.code)"
+                class="text-[#1E7B85] hover:underline cursor-pointer"
+              >
+                Marcar todos
+              </button>
+              <span class="text-stone-300">·</span>
+              <button
+                type="button"
+                @click="selectedPermissions = []"
+                class="text-stone-500 hover:underline cursor-pointer"
+              >
+                Limpiar
+              </button>
+            </div>
+          </div>
+          <div class="space-y-1.5 max-h-72 overflow-y-auto pr-1">
             <label
               v-for="permission in permissions"
               :key="permission.code"
@@ -435,7 +510,7 @@ onMounted(() => {
       <div class="pb-3 border-b border-stone-100">
         <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-semibold mb-2">
           <UserPlus class="w-3.5 h-3.5 text-emerald-600" />
-          <span>Historia KIR-6: Registrar usuarios del sistema (RF-01)</span>
+          <span>Registro de Usuarios del Sistema</span>
         </div>
         <h2 class="text-lg font-bold text-stone-900">Registrar Nuevo Usuario y Asignarle Rol</h2>
         <p class="text-xs text-stone-500 mt-0.5">
@@ -468,13 +543,14 @@ onMounted(() => {
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-stone-700 mb-1">Contraseña inicial (opcional)</label>
+          <label class="block text-xs font-semibold text-stone-700 mb-1">Contraseña inicial *</label>
           <input
             v-model="newUserPassword"
             type="password"
+            required
             minlength="8"
             autocomplete="new-password"
-            placeholder="Mín. 8 car. (BCrypt)"
+            placeholder="Mín. 8 car. (letras y números)"
             class="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm focus:border-[#289EAB] focus:outline-none"
           />
         </div>
@@ -493,11 +569,14 @@ onMounted(() => {
           </select>
         </div>
 
-        <div class="sm:col-span-2 lg:col-span-4 flex justify-end pt-2">
+        <div class="sm:col-span-2 lg:col-span-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2">
+          <p class="text-[11px] text-stone-500">
+            La contraseña inicial es obligatoria (mínimo 8 caracteres, incluyendo letras y números) para que pueda iniciar sesión de inmediato.
+          </p>
           <button
             type="submit"
-            :disabled="busy || newUserRole === null || !newUserName.trim() || !newUserEmail.trim()"
-            class="px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            :disabled="busy || newUserRole === null || !newUserName.trim() || !newUserEmail.trim() || newUserPassword.length < 8"
+            class="px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
           >
             <UserPlus class="w-4 h-4" />
             <span>{{ busy ? 'Registrando…' : 'Registrar Usuario y Asignar Rol' }}</span>
@@ -591,12 +670,22 @@ onMounted(() => {
                 <span v-if="!user.roles.length" class="text-stone-400 italic">Sin rol</span>
               </td>
               <td class="py-3 px-3 text-right">
-                <button
-                  @click="selectedUser = user.id"
-                  class="text-xs text-[#1E7B85] hover:underline font-semibold cursor-pointer"
-                >
-                  Seleccionar para cambiar rol
-                </button>
+                <div class="inline-flex items-center gap-3">
+                  <button
+                    type="button"
+                    @click="openPasswordModal(user)"
+                    class="text-xs text-stone-600 hover:text-stone-900 hover:underline font-semibold cursor-pointer"
+                  >
+                    Asignar contraseña
+                  </button>
+                  <button
+                    type="button"
+                    @click="selectedUser = user.id"
+                    class="text-xs text-[#1E7B85] hover:underline font-semibold cursor-pointer"
+                  >
+                    Cambiar rol
+                  </button>
+                </div>
               </td>
             </tr>
             <tr v-if="!users.length">
@@ -608,5 +697,79 @@ onMounted(() => {
         </table>
       </div>
     </section>
+
+    <!-- MODAL ASIGNAR / CAMBIAR CONTRASEÑA -->
+    <div
+      v-if="passwordModalUser"
+      class="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+    >
+      <div class="bg-white w-full max-w-md max-h-[calc(100vh-2rem)] rounded-3xl border border-stone-200 shadow-2xl flex flex-col overflow-hidden">
+        <div class="px-6 py-4 border-b border-stone-100 flex items-center justify-between gap-3 shrink-0">
+          <div>
+            <h3 class="text-base font-bold text-stone-900">Asignar o cambiar contraseña</h3>
+            <p class="text-xs text-stone-500 font-mono mt-0.5">{{ passwordModalUser.email }}</p>
+          </div>
+          <button
+            type="button"
+            @click="closePasswordModal"
+            class="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
+            aria-label="Cerrar"
+          >
+            <X class="w-4 h-4" />
+          </button>
+        </div>
+
+        <form @submit.prevent="submitUserPasswordReset" class="p-6 space-y-4 overflow-y-auto flex-1">
+          <div>
+            <label class="block text-xs font-semibold text-stone-700 mb-1">
+              Nueva contraseña * (mín. 8 caracteres, letras y números)
+            </label>
+            <input
+              v-model="resetPasswordValue"
+              type="password"
+              required
+              minlength="8"
+              autocomplete="new-password"
+              placeholder="Ej. Kiriku2026"
+              class="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm focus:border-[#289EAB] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-stone-700 mb-1">Confirmar contraseña *</label>
+            <input
+              v-model="resetPasswordConfirm"
+              type="password"
+              required
+              minlength="8"
+              autocomplete="new-password"
+              placeholder="Repite la contraseña"
+              class="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm focus:border-[#289EAB] focus:outline-none"
+            />
+          </div>
+
+          <p v-if="resetPasswordError" role="alert" class="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">
+            {{ resetPasswordError }}
+          </p>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              @click="closePasswordModal"
+              class="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              :disabled="resettingPassword"
+              class="px-4 py-2 rounded-xl bg-[#289EAB] hover:bg-[#1E7B85] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {{ resettingPassword ? 'Guardando…' : 'Guardar contraseña' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   </div>
 </template>

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { supabase, query } from './supabase';
-import { hasPermission } from './permissions';
+import { hasAnyPermission, hasPermission } from './permissions';
 import { recordSystemLog } from './audit-logs';
 
 export interface AuthenticatedRequest extends Request {
@@ -251,5 +251,40 @@ export function requirePermission(permission: string) {
       return res.status(403).json({ error: 'No tienes permiso para esta acción' });
     }
     next();
+  };
+}
+
+export function requireAnyPermission(...permissions: string[]) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (!req.userId) {
+      return res.status(401).json({ error: 'Inicia sesión para continuar' });
+    }
+    if (!hasAnyPermission(req.userId, req.permissions, permissions)) {
+      recordSystemLog({
+        user_id: req.userId,
+        user_email: req.userEmail || null,
+        user_role: req.userRole || null,
+        action: permissions.includes('reports.export') ? 'EXPORT_DENIED' : 'PERMISSION_DENIED',
+        module: String(req.params?.modulo || req.path.split('/').filter(Boolean)[0] || 'sistema'),
+        status: 'denied',
+        details: `Acceso denegado por falta de permiso RBAC (${permissions.join(' o ')})`,
+      }).catch(() => {});
+      return res.status(403).json({ error: 'No tienes permiso para acceder a esta función' });
+    }
+    next();
+  };
+}
+
+export function requireAnyPermissionIfProtected(...permissions: string[]) {
+  const permissionCheck = requireAnyPermission(...permissions);
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const hasBearerHeader = Boolean(req.headers.authorization?.trim());
+    if (!isProductionEnv() && !hasBearerHeader) {
+      return next();
+    }
+    return authenticate(req, res, (err?: any) => {
+      if (err) return next(err);
+      return permissionCheck(req, res, next);
+    });
   };
 }

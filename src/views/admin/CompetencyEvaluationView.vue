@@ -218,7 +218,7 @@ function statusClass(status: string) {
         <div>
           <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-violet-700 mb-1">
             <Brain class="w-4 h-4" />
-            <span>Etapa 4 · KIR-27</span>
+            <span>Etapa 4 · Evaluación por Competencias</span>
           </div>
           <h1 class="text-3xl font-extrabold text-stone-900 tracking-tight">Evaluación por Competencias</h1>
           <p class="text-stone-600 text-sm mt-1">Registra una rúbrica de cinco criterios para valorar el desempeño en dinámicas grupales.</p>

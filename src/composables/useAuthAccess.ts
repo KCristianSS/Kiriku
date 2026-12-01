@@ -66,20 +66,15 @@ export function useAuthAccess() {
     return Boolean(localStorage.getItem('kiriku_admin_token') || role.value);
   });
 
-  const canExport = computed(() => {
+  function hasAnyPermission(requiredList: string[]): boolean {
     if (!isAuthenticated.value) return false;
-    return role.value === 'administrador' || permissions.value.includes('reports.export');
-  });
+    if (role.value === 'administrador') return true;
+    return requiredList.some((perm) => permissions.value.includes(perm));
+  }
 
-  const canReadAudit = computed(() => {
-    if (!isAuthenticated.value) return false;
-    return role.value === 'administrador' || permissions.value.includes('audit.read');
-  });
-
-  const canManageRoles = computed(() => {
-    if (!isAuthenticated.value) return false;
-    return role.value === 'administrador' || permissions.value.includes('roles.manage');
-  });
+  const canExport = computed(() => hasAnyPermission(['reports.export']));
+  const canReadAudit = computed(() => hasAnyPermission(['audit.read']));
+  const canManageRoles = computed(() => hasAnyPermission(['roles.manage', 'users.manage_roles']));
 
   async function refreshAccess() {
     if (typeof window === 'undefined') return;
@@ -122,6 +117,7 @@ export function useAuthAccess() {
     role,
     permissions,
     isAuthenticated,
+    hasAnyPermission,
     canExport,
     canReadAudit,
     canManageRoles,

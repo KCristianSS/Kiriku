@@ -296,7 +296,7 @@ async function handleSaveEvaluation() {
         <div>
           <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#289EAB] mb-1">
             <UserCheck class="w-4 h-4" />
-            <span>Módulo Kirikú • KIR-24 (Épica KIR-4)</span>
+            <span>Etapa 1 · Evaluación Inicial</span>
           </div>
           <h1 class="text-3xl font-extrabold text-stone-900 tracking-tight">
             Gestionar Evaluación Inicial
@@ -701,7 +701,6 @@ async function handleSaveEvaluation() {
       <div
         v-if="selectedItem"
         class="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
-        @click.self="closeEvaluationModal"
       >
         <div class="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-auto max-h-[92vh] flex flex-col">
           
